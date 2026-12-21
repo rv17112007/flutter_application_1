@@ -95,7 +95,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   List<int> positions = List.filled(2, 0);
   List<int> money = List.filled(2, 1500);
   List<bool> inJail = List.filled(2, false);
-
+  int freeParkingPot = 0;
   int currentPlayer = 0;
   int dice1 = 1;
   int dice2 = 1;
@@ -306,6 +306,21 @@ final groupTiles = board.where((t) => t.groupId == groupId).toList();
 if (groupTiles.isEmpty) return false;
 return groupTiles.every((t) => t.owner == playerIdx && !t.isMortgaged);
 }
+  bool _canBuildEvenly(int player, BoardTile tile) {
+    if (tile.groupId.isEmpty || tile.houses >= 5 || tile.isMortgaged) return false;
+    final groupTiles = board.where((t) => t.groupId == tile.groupId).toList();
+    if (groupTiles.any((t) => t.owner != player || t.isMortgaged)) return false;
+    int minHouses = groupTiles.map((t) => t.houses).reduce((a, b) => a < b ? a : b);
+    return tile.houses == minHouses;
+  }
+
+  bool _canSellHouseEvenly(int player, BoardTile tile) {
+    if (tile.groupId.isEmpty || tile.houses <= 0) return false;
+    final groupTiles = board.where((t) => t.groupId == tile.groupId).toList();
+    int maxHouses = groupTiles.map((t) => t.houses).reduce((a, b) => a > b ? a : b);
+    return tile.houses == maxHouses;
+  }
+
 bool _wouldCompleteMonopoly(int playerIdx, BoardTile targetTile, BoardTile? givenAwayTile) {
 if (targetTile.groupId.isEmpty) return false;
 final groupTiles = board.where((t) => t.groupId == targetTile.groupId).toList();
@@ -446,10 +461,25 @@ await _handleTile(p, board.elementAt(positions.elementAt(p)));
           _addLog('${_playerName(p)} платит аренду $rent игроку ${_playerName(owner)}.');
         }
       }
-    } else if (tile.type == TileType.tax) {
+        } else if (tile.type == TileType.tax) {
       await SoundFX.alert();
-      setState(() => money.setAll(p, List.filled(1, money.elementAt(p) - tile.price)));
-      _addLog('${_playerName(p)} платит налог ${tile.price}.');
+      setState(() {
+        money.setAll(p, List.filled(1, money.elementAt(p) - tile.price));
+        freeParkingPot += tile.price;
+      });
+      _addLog('${_playerName(p)} платит налог ${tile.price} (фонд Парковки: $freeParkingPot).');
+    } else if (tile.type == TileType.parking) {
+      if (freeParkingPot > 0) {
+        await SoundFX.action();
+        int won = freeParkingPot;
+        setState(() {
+          money.setAll(p, List.filled(1, money.elementAt(p) + won));
+          freeParkingPot = 0;
+        });
+        _addLog('Джекпот! ${_playerName(p)} забирает призовой фонд Парковки: +$won!');
+      } else {
+        _addLog('${_playerName(p)} отдыхает на Парковке (фонд пока пуст).');
+      }
     } else if (tile.type == TileType.chance) {
       await _triggerChanceCard(p);
     } else if (tile.type == TileType.goToJail) {
@@ -519,7 +549,11 @@ await _handleTile(p, board.elementAt(positions.elementAt(p)));
         int repairCost = housesCount * 25 + hotelsCount * 100;
         if (repairCost > 0) {
           description = 'Капитальный ремонт недвижимости: заплатите по 25 за каждый дом ($housesCount шт.) и по 100 за отель ($hotelsCount шт.). Итого: -$repairCost.';
-          setState(() => money.setAll(p, List.filled(1, money.elementAt(p) - repairCost)));
+          setState(() {
+            money.setAll(p, List.filled(1, money.elementAt(p) - repairCost));
+            freeParkingPot += repairCost;
+          });
+
           isPositive = false;
         } else {
           description = 'Капитальный ремонт недвижимости: у вас нет домов и отелей, платить ничего не нужно!';
@@ -535,12 +569,18 @@ await _handleTile(p, board.elementAt(positions.elementAt(p)));
         break;
       case 7:
         description = 'Штраф за нарушение правил парковки: заплатите -75.';
-        setState(() => money.setAll(p, List.filled(1, money.elementAt(p) - 75)));
+        setState(() {
+          money.setAll(p, List.filled(1, money.elementAt(p) - 75));
+          freeParkingPot += 75;
+        });
         isPositive = false;
         break;
       case 8:
         description = 'Оплата медицинских услуг: заплатите -100.';
-        setState(() => money.setAll(p, List.filled(1, money.elementAt(p) - 100)));
+        setState(() {
+          money.setAll(p, List.filled(1, money.elementAt(p) - 100));
+          freeParkingPot += 100;
+        });
         isPositive = false;
         break;
       case 9:
@@ -758,7 +798,7 @@ await _handleTile(p, board.elementAt(positions.elementAt(p)));
 
 void _botManageProperties() {
 while (money.elementAt(1) < 0) {
-final withHouses = board.where((t) => t.owner == 1 && t.houses > 0).toList();
+final withHouses = board.where((t) => t.owner == 1 && _canSellHouseEvenly(1, t)).toList();
 if (withHouses.isNotEmpty) {
 final t = withHouses.first;
 setState(() {
@@ -768,7 +808,7 @@ money.setAll(1, List.filled(1, money.elementAt(1) + (t.houseCost ~/ 2)));
 _addLog('Компьютер продал филиал на «${t.name}».');
 continue;
 }
-final unmortgaged = board.where((t) => t.owner == 1 && !t.isMortgaged).toList();
+final unmortgaged = board.where((t) => t.owner == 1 && !t.isMortgaged && !board.any((g) => g.groupId == t.groupId && g.houses > 0)).toList();
 if (unmortgaged.isNotEmpty) {
 final t = unmortgaged.first;
 setState(() {
@@ -781,7 +821,7 @@ continue;
 break;
 }
 for (var t in board.where((t) => t.owner == 1 && t.canBuildHouses && !t.isMortgaged && t.houses < 5)) {
-if (_hasMonopoly(1, t.groupId) && money.elementAt(1) >= t.houseCost + 250) {
+if (_hasMonopoly(1, t.groupId) && _canBuildEvenly(1, t) && money.elementAt(1) >= t.houseCost + 250) {
 SoundFX.action();
 setState(() {
 t.houses++;
@@ -1051,18 +1091,20 @@ child: myProps.isEmpty
 itemCount: myProps.length,
 itemBuilder: (context, idx) {
 final tile = myProps.elementAt(idx);
-final hasMono = _hasMonopoly(0, tile.groupId);
-final canBuild = tile.canBuildHouses &&
-hasMono &&
-!tile.isMortgaged &&
-tile.houses < 5 &&
-money.elementAt(0) >= tile.houseCost;
-final canSellHouse = tile.houses > 0;
-final canMortgage = !tile.isMortgaged && tile.houses == 0;
-final canSellTile = tile.houses == 0;
-final sellPrice = tile.isMortgaged ? (tile.price ~/ 4) : (tile.price ~/ 2);
-final redeemCost = (tile.price * 0.55).round();
-final canRedeem = tile.isMortgaged && money.elementAt(0) >= redeemCost;
+
+                      final hasMono = _hasMonopoly(0, tile.groupId);
+                      final canBuild = tile.canBuildHouses &&
+                          hasMono &&
+                          _canBuildEvenly(0, tile) &&
+                          money.elementAt(0) >= tile.houseCost;
+                      final canSellHouse = tile.canBuildHouses && _canSellHouseEvenly(0, tile);
+                      final groupHasHouses = tile.groupId.isNotEmpty &&
+                          board.any((t) => t.groupId == tile.groupId && t.houses > 0);
+                      final canMortgage = !tile.isMortgaged && !groupHasHouses;
+                      final redeemCost = (tile.price * 0.55).round();
+                      final canRedeem = tile.isMortgaged && money.elementAt(0) >= redeemCost;
+                      final sellPrice = (tile.price * 0.5).round();
+                      final canSellTile = !tile.isMortgaged && tile.houses == 0 && !groupHasHouses;
 return Card(
 color: Colors.blueGrey.shade800,
 margin: const EdgeInsets.symmetric(vertical: 5),
@@ -1404,6 +1446,23 @@ overflow: TextOverflow.ellipsis,
 ),
 ),
 ),
+                      if (tile.type == TileType.parking && freeParkingPot > 0)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 2),
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.shade700,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            '+$freeParkingPot',
+                            style: const TextStyle(
+                              fontSize: 8,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
 if (tile.price > 0 && tile.type == TileType.property)
 Text(
 tile.owner == null ? '${tile.price}' : 'R:${_calculateRent(tile)}',
@@ -1561,7 +1620,9 @@ Row(
 children: List.of([
 Expanded(
 child: OutlinedButton.icon(
+
 onPressed: canOpenProps ? _openMyPropertiesSheet : null,
+
 icon: const Icon(Icons.home_work_outlined, size: 18),
 label: const Text('Мои улицы'),
 style: OutlinedButton.styleFrom(
