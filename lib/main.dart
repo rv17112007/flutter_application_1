@@ -393,353 +393,369 @@ SoundFX.action();
 }
 await _handleTile(p, board.elementAt(positions.elementAt(p)));
 }
-Future _handleTile(int p, BoardTile tile) async {
-if (tile.type == TileType.property) {
-if (tile.owner == null) {
-bool bought = false;
-if (p == 0 && money.elementAt(0) >= tile.price) {
-bool buy = await _askBuyDialog(tile);
-if (buy) {
-await SoundFX.action();
-setState(() {
-money.setAll(0, List.filled(1, money.elementAt(0) - tile.price));
-tile.owner = 0;
-});
-_addLog('Вы купили «${tile.name}» за ${tile.price}.');
-if (_hasMonopoly(0, tile.groupId)) {
-_addLog('Монополия! Вы собрали всю цветовую группу!');
-}
-bought = true;
-}
-} else if (p == 1 && money.elementAt(1) >= tile.price + (difficulty == BotDifficulty.easy ? 320 : 160)) {
-await SoundFX.action();
-setState(() {
-money.setAll(1, List.filled(1, money.elementAt(1) - tile.price));
-tile.owner = 1;
-});
-_addLog('Компьютер купил «${tile.name}» за ${tile.price}.');
-bought = true;
-}
-if (!bought && (money.elementAt(0) >= tile.price ~/ 2 || money.elementAt(1) >= tile.price ~/ 2)) {
-_addLog('Отказ от покупки «${tile.name}» — начинается аукцион!');
-await _runAuctionDialog(tile);
-}
-} else if (tile.owner != p) {
-if (tile.isMortgaged) {
-_addLog('Улица «${tile.name}» заложена — аренда не взимается.');
-} else {
-await SoundFX.alert();
-int owner = tile.owner!;
-int rent = _calculateRent(tile);
-setState(() {
-money.setAll(p, List.filled(1, money.elementAt(p) - rent));
-money.setAll(owner, List.filled(1, money.elementAt(owner) + rent));
-});
-_addLog('${_playerName(p)} платит аренду $rent игроку ${_playerName(owner)}.');
-}
-}
-} else if (tile.type == TileType.tax) {
-await SoundFX.alert();
-setState(() => money.setAll(p, List.filled(1, money.elementAt(p) - tile.price)));
-_addLog('${_playerName(p)} платит налог ${tile.price}.');
-} else if (tile.type == TileType.chance) {
-await _triggerChanceCard(p);
-} else if (tile.type == TileType.goToJail) {
-await SoundFX.alert();
-setState(() {
-positions.setAll(p, List.filled(1, 10));
-inJail.setAll(p, List.filled(1, true));
-});
-_addLog('${_playerName(p)} отправляется в тюрьму!');
-}
-if (p == 1) {
-_botManageProperties();
-}
-if (_totalNetWorth(0) < 0 || _totalNetWorth(1) < 0) {
-await SoundFX.alert();
-_showGameOverDialog();
-return;
-}
-if (p == 0 && money.elementAt(0) < 0) {
-setState(() => isAnimating = false);
-_addLog('Недостаточно средств! Откройте «Мои улицы», чтобы продать или заложить имущество.');
-return;
-}
-_endTurn();
-}
-Future _triggerChanceCard(int p) async {
-int cardIdx = _rng.nextInt(10);
-String title = 'Карточка «ШАНС»';
-String description = '';
-bool isPositive = true;
-int? moveToIndex;
-bool passStartBonus = false;
-switch (cardIdx) {
-case 0:
-description = 'Отправляйтесь на поле «СТАРТ» и получите +200!';
-moveToIndex = 0;
-passStartBonus = true;
-break;
-case 1:
-description = 'Поездка на «Арбат»! Если улица свободна — можете её купить, если занята — заплатите аренду.';
-moveToIndex = 39;
-passStartBonus = true;
-break;
-case 2:
-description = 'Отправляйтесь на «Тверскую ул.». Если пройдёте через «СТАРТ», получите +200.';
-moveToIndex = 21;
-passStartBonus = true;
-break;
-case 3:
-description = 'Дорожные работы: вернитесь на 3 клетки назад!';
-moveToIndex = (positions.elementAt(p) - 3 + 40) % 40;
-passStartBonus = false;
-isPositive = false;
-break;
-case 4:
-int housesCount = 0;
-int hotelsCount = 0;
-for (var t in board.where((t) => t.owner == p)) {
-if (t.houses == 5) {
-hotelsCount++;
-} else {
-housesCount += t.houses;
-}
-}
-int repairCost = housesCount * 25 + hotelsCount * 100;
-if (repairCost > 0) {
-description =
-'Капитальный ремонт недвижимости: заплатите по 25 за каждый дом ($housesCount шт.) и по 100 за отель ($hotelsCount шт.). Итого: -$repairCost.';
-setState(() => money.setAll(p, List.filled(1, money.elementAt(p) - repairCost)));
-isPositive = false;
-} else {
-description = 'Капитальный ремонт недвижимости: у вас нет домов и отелей, платить ничего не нужно!';
-}
-break;
-case 5:
-description = 'Банк выплачивает вам дивиденды по акциям: +150.';
-setState(() => money.setAll(p, List.filled(1, money.elementAt(p) + 150)));
-break;
-case 6:
-description = 'Вы выиграли городской конкурс благоустройства! Получите приз +100.';
-setState(() => money.setAll(p, List.filled(1, money.elementAt(p) + 100)));
-break;
-case 7:
-description = 'Штраф за нарушение правил парковки: заплатите -75.';
-setState(() => money.setAll(p, List.filled(1, money.elementAt(p) - 75)));
-isPositive = false;
-break;
-case 8:
-description = 'Оплата медицинских услуг: заплатите -100.';
-setState(() => money.setAll(p, List.filled(1, money.elementAt(p) - 100)));
-isPositive = false;
-break;
-case 9:
-description = 'Арест за финансовые махинации! Вы отправляетесь прямо в Тюрьму без прохождения Старта.';
-isPositive = false;
-break;
-}
-if (isPositive) {
-await SoundFX.action();
-} else {
-await SoundFX.alert();
-}
-_addLog('Шанс (${_playerName(p)}): $description');
-if (!mounted) return;
-await showDialog(
-context: context,
-barrierDismissible: false,
-builder: (ctx) => AlertDialog(
-backgroundColor: Colors.blueGrey.shade900,
-title: Row(
-children: List.of([
-const Icon(Icons.help_outline_rounded, color: Colors.orangeAccent, size: 28),
-const SizedBox(width: 10),
-Text(title, style: const TextStyle(color: Colors.orangeAccent, fontSize: 18)),
-]),
-),
-content: Text(
-'Игрок: ${_playerName(p)}\n\n$description',
-style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.3),
-),
-actions: List.of([
-ElevatedButton(
-onPressed: () => Navigator.pop(ctx),
-style: ElevatedButton.styleFrom(backgroundColor: Colors.orange.shade800, foregroundColor: Colors.white),
-child: const Text('Принять'),
-),
-]),
-),
-);
-if (cardIdx == 9) {
-setState(() {
-positions.setAll(p, List.filled(1, 10));
-inJail.setAll(p, List.filled(1, true));
-});
-return;
-}
-if (moveToIndex != null) {
-int oldPos = positions.elementAt(p);
-setState(() {
-if (passStartBonus && moveToIndex! <= oldPos && moveToIndex != oldPos) {
-money.setAll(p, List.filled(1, money.elementAt(p) + 200));
-_addLog('${_playerName(p)} получает +200 за прохождение Старта!');
-}
-positions.setAll(p, List.filled(1, moveToIndex!));
-});
-if (moveToIndex != 0) {
-await _handleTile(p, board.elementAt(moveToIndex));
-}
-}
-}
-Future _runAuctionDialog(BoardTile tile) async {
-int currentBid = (tile.price * 0.5).round();
-int? highestBidder;
-bool playerPassed = false;
-bool botPassed = false;
-int botMaxBid = (tile.price * 0.95).round();
-if (_wouldCompleteMonopoly(1, tile, null)) {
-botMaxBid = (tile.price * 1.25).round();
-}
-if (botMaxBid > money.elementAt(1) - 120) {
-botMaxBid = money.elementAt(1) - 120;
-}
-String statusText = 'Стартовая цена аукциона: $currentBid. Сделайте ставку или спасуйте.';
-if (!mounted) return;
-await showDialog(
-context: context,
-barrierDismissible: false,
-builder: (ctx) => StatefulBuilder(
-builder: (context, setDialogState) {
-void makePlayerBid(int increment) {
-int nextBid = highestBidder == null ? currentBid : currentBid + increment;
-if (nextBid > money.elementAt(0)) return;
-SoundFX.step();
-currentBid = nextBid;
-highestBidder = 0;
-if (!botPassed) {
-int botNextBid = currentBid + 15;
-if (botNextBid <= botMaxBid) {
-currentBid = botNextBid;
-highestBidder = 1;
-statusText = 'Компьютер перебил ставку! Текущая цена: $currentBid (лидер: Компьютер).';
-} else {
-botPassed = true;
-statusText = 'Компьютер спасовал! Ваша ставка $currentBid побеждает.';
-}
-} else {
-statusText = 'Ваша ставка: $currentBid.';
-}
-setDialogState(() {});
-}
-void playerPass() {
-SoundFX.alert();
-playerPassed = true;
-if (highestBidder == null && botMaxBid >= currentBid) {
-highestBidder = 1;
-statusText = 'Вы спасовали. Компьютер забирает улицу по стартовой цене $currentBid!';
-} else if (highestBidder == 1) {
-statusText = 'Вы спасовали. Победил Компьютер со ставкой $currentBid!';
-} else {
-statusText = 'Оба игрока спасовали. Улица остаётся в банке.';
-}
-setDialogState(() {});
-}
-bool auctionFinished =
-(playerPassed && (botPassed || highestBidder == 1)) || (botPassed && highestBidder == 0);
-return AlertDialog(
-backgroundColor: Colors.blueGrey.shade900,
-title: Row(
-children: List.of([
-const Icon(Icons.gavel_rounded, color: Colors.amberAccent),
-const SizedBox(width: 10),
-Expanded(
-child: Text('Аукцион: ${tile.name}', style: const TextStyle(color: Colors.white, fontSize: 18)),
-),
-]),
-),
-content: SizedBox(
-width: 440,
-child: Column(
-mainAxisSize: MainAxisSize.min,
-crossAxisAlignment: CrossAxisAlignment.stretch,
-children: List.of([
-Text(
-'Номинал: ${tile.price} | Базовая аренда: ${tile.baseRent}',
-style: const TextStyle(color: Colors.white70, fontSize: 13),
-),
-const SizedBox(height: 12),
-Container(
-padding: const EdgeInsets.all(12),
-decoration: BoxDecoration(
-color: Colors.blueGrey.shade800,
-borderRadius: BorderRadius.circular(10),
-border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.5)),
-),
-child: Column(
-children: List.of([
-Text(
-highestBidder == null ? 'Стартовая цена: $currentBid' : 'Текущая ставка: $currentBid',
-style: const TextStyle(color: Colors.amberAccent, fontSize: 20, fontWeight: FontWeight.bold),
-),
-const SizedBox(height: 4),
-Text(
-highestBidder == null ? 'Ставок пока нет' : 'Лидирует: ${_playerName(highestBidder!)}',
-style: const TextStyle(color: Colors.white, fontSize: 14),
-),
-]),
-),
-),
-const SizedBox(height: 12),
-Text(statusText, style: const TextStyle(color: Colors.white70, fontSize: 13)),
-]),
-),
-),
-actions: auctionFinished
-? List.of([
-ElevatedButton(
-onPressed: () {
-if (highestBidder != null) {
-SoundFX.action();
-setState(() {
-tile.owner = highestBidder;
-money.setAll(highestBidder!, List.filled(1, money.elementAt(highestBidder!) - currentBid));
-});
-_addLog('Аукцион: ${_playerName(highestBidder!)} выиграл «${tile.name}» за $currentBid.');
-} else {
-_addLog('Аукцион по «${tile.name}» не состоялся — никто не сделал ставку.');
-}
-Navigator.pop(ctx);
-},
-style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade600, foregroundColor: Colors.white),
-child: const Text('Завершить аукцион'),
-),
-])
-: List.of([
-TextButton(
-onPressed: playerPass,
-child: const Text('Пас', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
-),
-ElevatedButton(
-onPressed: money.elementAt(0) >= (highestBidder == null ? currentBid : currentBid + 10)
-? () => makePlayerBid(10)
-: null,
-style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade700, foregroundColor: Colors.white),
-child: Text(highestBidder == null ? 'Ставка $currentBid' : '+10 (${currentBid + 10})'),
-),
-ElevatedButton(
-onPressed: money.elementAt(0) >= (highestBidder == null ? currentBid + 40 : currentBid + 50)
-? () => makePlayerBid(50)
-: null,
-style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade600, foregroundColor: Colors.white),
-child: Text(highestBidder == null ? '+50 (${currentBid + 40})' : '+50 (${currentBid + 50})'),
-),
-]),
-);
-},
-),
-);
-}
+  Future _handleTile(int p, BoardTile tile) async {
+    if (tile.type == TileType.property) {
+      if (tile.owner == null) {
+        bool bought = false;
+        if (p == 0 && money.elementAt(0) >= tile.price) {
+          bool buy = await _askBuyDialog(tile);
+          if (buy) {
+            await SoundFX.action();
+            setState(() {
+              money.setAll(0, List.filled(1, money.elementAt(0) - tile.price));
+              tile.owner = 0;
+            });
+            _addLog('Вы купили «${tile.name}» за ${tile.price}.');
+            if (_hasMonopoly(0, tile.groupId)) {
+              _addLog('Монополия! Вы собрали всю цветовую группу!');
+            }
+            bought = true;
+          }
+        } else if (p == 1 && money.elementAt(1) >= tile.price + (difficulty == BotDifficulty.easy ? 320 : 160)) {
+          await SoundFX.action();
+          setState(() {
+            money.setAll(1, List.filled(1, money.elementAt(1) - tile.price));
+            tile.owner = 1;
+          });
+          _addLog('Компьютер купил «${tile.name}» за ${tile.price}.');
+          bought = true;
+        }
+
+        int startBid = (tile.price * 0.5).round();
+        int botReserve = difficulty == BotDifficulty.easy ? 180 : 120;
+        bool playerCanBid = money.elementAt(0) >= startBid;
+        bool botCanBid = money.elementAt(1) >= startBid + botReserve;
+
+        if (!bought && (playerCanBid || botCanBid)) {
+          _addLog('Отказ от покупки «${tile.name}» — начинается аукцион!');
+          await _runAuctionDialog(tile);
+        } else if (!bought) {
+          _addLog('У игроков недостаточно средств для аукциона за «${tile.name}».');
+        }
+      } else if (tile.owner != p) {
+        if (tile.isMortgaged) {
+          _addLog('Улица «${tile.name}» заложена — аренда не взимается.');
+        } else {
+          await SoundFX.alert();
+          int owner = tile.owner!;
+          int rent = _calculateRent(tile);
+          setState(() {
+            money.setAll(p, List.filled(1, money.elementAt(p) - rent));
+            money.setAll(owner, List.filled(1, money.elementAt(owner) + rent));
+          });
+          _addLog('${_playerName(p)} платит аренду $rent игроку ${_playerName(owner)}.');
+        }
+      }
+    } else if (tile.type == TileType.tax) {
+      await SoundFX.alert();
+      setState(() => money.setAll(p, List.filled(1, money.elementAt(p) - tile.price)));
+      _addLog('${_playerName(p)} платит налог ${tile.price}.');
+    } else if (tile.type == TileType.chance) {
+      await _triggerChanceCard(p);
+    } else if (tile.type == TileType.goToJail) {
+      await SoundFX.alert();
+      setState(() {
+        positions.setAll(p, List.filled(1, 10));
+        inJail.setAll(p, List.filled(1, true));
+      });
+      _addLog('${_playerName(p)} отправляется в тюрьму!');
+    }
+
+    if (p == 1) {
+      _botManageProperties();
+    }
+    if (_totalNetWorth(0) < 0 || _totalNetWorth(1) < 0) {
+      await SoundFX.alert();
+      _showGameOverDialog();
+      return;
+    }
+    if (p == 0 && money.elementAt(0) < 0) {
+      setState(() => isAnimating = false);
+      _addLog('Недостаточно средств! Откройте «Мои улицы», чтобы продать или заложить имущество.');
+      return;
+    }
+    _endTurn();
+  }
+
+  Future _triggerChanceCard(int p) async {
+    int cardIdx = _rng.nextInt(10);
+    String title = 'Карточка «ШАНС»';
+    String description = '';
+    bool isPositive = true;
+    int? moveToIndex;
+    bool passStartBonus = false;
+    switch (cardIdx) {
+      case 0:
+        description = 'Отправляйтесь на поле «СТАРТ» и получите +200!';
+        moveToIndex = 0;
+        passStartBonus = true;
+        break;
+      case 1:
+        description = 'Поездка на «Арбат»! Если улица свободна — можете её купить, если занята — заплатите аренду.';
+        moveToIndex = 39;
+        passStartBonus = true;
+        break;
+      case 2:
+        description = 'Отправляйтесь на «Тверскую ул.». Если пройдёте через «СТАРТ», получите +200.';
+        moveToIndex = 21;
+        passStartBonus = true;
+        break;
+      case 3:
+        description = 'Дорожные работы: вернитесь на 3 клетки назад!';
+        moveToIndex = (positions.elementAt(p) - 3 + 40) % 40;
+        passStartBonus = false;
+        isPositive = false;
+        break;
+      case 4:
+        int housesCount = 0;
+        int hotelsCount = 0;
+        for (var t in board.where((t) => t.owner == p)) {
+          if (t.houses == 5) {
+            hotelsCount++;
+          } else {
+            housesCount += t.houses;
+          }
+        }
+        int repairCost = housesCount * 25 + hotelsCount * 100;
+        if (repairCost > 0) {
+          description = 'Капитальный ремонт недвижимости: заплатите по 25 за каждый дом ($housesCount шт.) и по 100 за отель ($hotelsCount шт.). Итого: -$repairCost.';
+          setState(() => money.setAll(p, List.filled(1, money.elementAt(p) - repairCost)));
+          isPositive = false;
+        } else {
+          description = 'Капитальный ремонт недвижимости: у вас нет домов и отелей, платить ничего не нужно!';
+        }
+        break;
+      case 5:
+        description = 'Банк выплачивает вам дивиденды по акциям: +150.';
+        setState(() => money.setAll(p, List.filled(1, money.elementAt(p) + 150)));
+        break;
+      case 6:
+        description = 'Вы выиграли городской конкурс благоустройства! Получите приз +100.';
+        setState(() => money.setAll(p, List.filled(1, money.elementAt(p) + 100)));
+        break;
+      case 7:
+        description = 'Штраф за нарушение правил парковки: заплатите -75.';
+        setState(() => money.setAll(p, List.filled(1, money.elementAt(p) - 75)));
+        isPositive = false;
+        break;
+      case 8:
+        description = 'Оплата медицинских услуг: заплатите -100.';
+        setState(() => money.setAll(p, List.filled(1, money.elementAt(p) - 100)));
+        isPositive = false;
+        break;
+      case 9:
+        description = 'Арест за финансовые махинации! Вы отправляетесь прямо в Тюрьму без прохождения Старта.';
+        isPositive = false;
+        break;
+    }
+    if (isPositive) {
+      await SoundFX.action();
+    } else {
+      await SoundFX.alert();
+    }
+    _addLog('Шанс (${_playerName(p)}): $description');
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.blueGrey.shade900,
+        title: Row(
+          children: List.of([
+            const Icon(Icons.help_outline_rounded, color: Colors.orangeAccent, size: 28),
+            const SizedBox(width: 10),
+            Text(title, style: const TextStyle(color: Colors.orangeAccent, fontSize: 18)),
+          ]),
+        ),
+        content: Text(
+          'Игрок: ${_playerName(p)}\n\n$description',
+          style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.3),
+        ),
+        actions: List.of([
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.orange.shade800, foregroundColor: Colors.white),
+            child: const Text('Принять'),
+          ),
+        ]),
+      ),
+    );
+    if (cardIdx == 9) {
+      setState(() {
+        positions.setAll(p, List.filled(1, 10));
+        inJail.setAll(p, List.filled(1, true));
+      });
+      return;
+    }
+    if (moveToIndex != null) {
+      int oldPos = positions.elementAt(p);
+      setState(() {
+        if (passStartBonus && moveToIndex! <= oldPos && moveToIndex != oldPos) {
+          money.setAll(p, List.filled(1, money.elementAt(p) + 200));
+          _addLog('${_playerName(p)} получает +200 за прохождение Старта!');
+        }
+        positions.setAll(p, List.filled(1, moveToIndex!));
+      });
+      if (moveToIndex != 0) {
+        await _handleTile(p, board.elementAt(moveToIndex));
+      }
+    }
+  }
+  Future _runAuctionDialog(BoardTile tile) async {
+    int currentBid = (tile.price * 0.5).round();
+    int? highestBidder;
+    bool playerPassed = false;
+    bool botPassed = false;
+
+    int botReserve = difficulty == BotDifficulty.easy ? 180 : 120;
+    double botMultiplier = difficulty == BotDifficulty.easy ? 0.8 : 0.95;
+    int botMaxBid = (tile.price * botMultiplier).round();
+    if (_wouldCompleteMonopoly(1, tile, null)) {
+      botMaxBid = (tile.price * 1.25).round();
+    }
+    if (botMaxBid > money.elementAt(1) - botReserve) {
+      botMaxBid = money.elementAt(1) - botReserve;
+    }
+    if (botMaxBid < currentBid) {
+      botPassed = true; // Бот сразу пасует, если стартовая цена выше его лимита
+    }
+
+    String statusText = botPassed
+        ? 'Стартовая цена: $currentBid. Компьютер отказался от торгов — вы можете забрать улицу по минимальной цене!'
+        : 'Стартовая цена аукциона: $currentBid. Сделайте ставку или спасуйте.';
+
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          void makePlayerBid(int increment) {
+            int nextBid = highestBidder == null ? currentBid : currentBid + increment;
+            if (nextBid > money.elementAt(0)) return;
+            SoundFX.step();
+            currentBid = nextBid;
+            highestBidder = 0;
+
+            if (!botPassed) {
+              int botNextBid = currentBid + 10;
+              if (botNextBid <= botMaxBid) {
+                currentBid = botNextBid;
+                highestBidder = 1;
+                statusText = 'Компьютер перебил ставку! Текущая цена: $currentBid (лидер: Компьютер).';
+              } else {
+                botPassed = true;
+                statusText = 'Компьютер спасовал! Ваша ставка $currentBid побеждает.';
+              }
+            } else {
+              statusText = 'Ваша ставка: $currentBid.';
+            }
+            setDialogState(() {});
+          }
+
+          void playerPass() {
+            SoundFX.alert();
+            playerPassed = true;
+            if (highestBidder == null && !botPassed && botMaxBid >= currentBid) {
+              highestBidder = 1;
+              botPassed = true;
+              statusText = 'Вы спасовали. Компьютер забирает улицу по стартовой цене $currentBid!';
+            } else if (highestBidder == 1) {
+              botPassed = true;
+              statusText = 'Вы спасовали. Победил Компьютер со ставкой $currentBid!';
+            } else {
+              botPassed = true;
+              statusText = 'Оба игрока спасовали. Улица остаётся в банке.';
+            }
+            setDialogState(() {});
+          }
+
+          bool auctionFinished = playerPassed || (botPassed && highestBidder == 0);
+
+          return AlertDialog(
+            backgroundColor: Colors.blueGrey.shade900,
+            title: Row(
+              children: List.of([
+                const Icon(Icons.gavel_rounded, color: Colors.amberAccent),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text('Аукцион: ${tile.name}', style: const TextStyle(color: Colors.white, fontSize: 18)),
+                ),
+              ]),
+            ),
+            content: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: List.of([
+                  Text('Номинал: ${tile.price} | Базовая аренда: ${tile.baseRent}', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.blueGrey.shade800,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.5)),
+                    ),
+                    child: Column(
+                      children: List.of([
+                        Text(
+                          highestBidder == null ? 'Стартовая цена: $currentBid' : 'Текущая ставка: $currentBid',
+                          style: const TextStyle(color: Colors.amberAccent, fontSize: 20, fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          highestBidder == null
+                              ? 'Ставок пока нет'
+                              : 'Лидирует: ${_playerName(highestBidder!)}',
+                          style: const TextStyle(color: Colors.white, fontSize: 14),
+                        ),
+                      ]),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(statusText, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                ]),
+              ),
+            ),
+            actions: auctionFinished
+                ? List.of([
+                    ElevatedButton(
+                      onPressed: () {
+                        if (highestBidder != null) {
+                          SoundFX.action();
+                          setState(() {
+                            tile.owner = highestBidder;
+                            money.setAll(highestBidder!, List.filled(1, money.elementAt(highestBidder!) - currentBid));
+                          });
+                          _addLog('Аукцион: ${_playerName(highestBidder!)} выиграл «${tile.name}» за $currentBid.');
+                        } else {
+                          _addLog('Аукцион по «${tile.name}» не состоялся — никто не сделал ставку.');
+                        }
+                        Navigator.pop(ctx);
+                      },
+                      style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade600, foregroundColor: Colors.white),
+                      child: const Text('Завершить аукцион'),
+                    ),
+                  ])
+                : List.of([
+                    TextButton(
+                      onPressed: playerPass,
+                      child: const Text('Пас', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+                    ),
+                    ElevatedButton(
+                      onPressed: money.elementAt(0) >= (highestBidder == null ? currentBid : currentBid + 10)
+                          ? () => makePlayerBid(10)
+                          : null,
+                      style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade700, foregroundColor: Colors.white),
+                      child: Text(highestBidder == null ? 'Ставка $currentBid' : '+10 (${currentBid + 10})'),
+                    ),
+                  ]),
+          );
+        },
+      ),
+    );
+  }
+
 void _botManageProperties() {
 while (money.elementAt(1) < 0) {
 final withHouses = board.where((t) => t.owner == 1 && t.houses > 0).toList();
