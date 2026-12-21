@@ -175,11 +175,11 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   final Random _rng = Random();
   late List<BoardTile> board;
 
-  static const List<Color> playerColors = [
-    Color.fromARGB(255, 16, 237, 237),  // 1: Бирюзовый
-    Color.fromARGB(255, 201, 218, 11),  // 2: Жёлто-лаймовый
-    Color.fromARGB(255, 46, 204, 113),  // 3: Зелёный
-    Color.fromARGB(255, 179, 102, 255), // 4: Фиолетовый
+    static const List<Color> playerColors = [
+    Color.fromARGB(255, 56, 151, 255),  // 1: Ярко-синий
+    Color.fromARGB(255, 255, 213, 0),   // 2: Чистый жёлтый
+    Color.fromARGB(255, 244, 67, 54),   // 3: Ярко-красный
+    Color.fromARGB(255, 192, 92, 255),  // 4: Фиолетовый
   ];
 
   int playerCount = 2;
@@ -1671,6 +1671,113 @@ child: const Text('Новая партия'),
 ),
 );
 }
+  void _showRulesDialog() {
+    SoundFX.step();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.blueGrey.shade900,
+        title: const Row(
+          children: [
+            Icon(Icons.menu_book_rounded, color: Colors.amberAccent, size: 26),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Правила и подсказки',
+                style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 520,
+          height: 440,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _ruleSection(
+                  '🎯 Цель игры',
+                  'Покупайте улицы, собирайте цветовые монополии, стройте дома и отели, чтобы обанкротить соперников и остаться единственным игроком с капиталом.',
+                ),
+                _ruleSection(
+                  '🏁 Старт и перемещение',
+                  '• За каждый проход через клетку «СТАРТ» вы получаете +200.\n'
+                  '• Нажмите на любую клетку доски, чтобы посмотреть её цену, текущую аренду и владельца.',
+                ),
+                _ruleSection(
+                  '🔨 Покупка и аукцион (шаг +10)',
+                  '• Встав на свободную улицу, вы можете купить её по номиналу или отказаться.\n'
+                  '• При отказе сразу начинается аукцион с 50% цены и шагом ставки +10 для всех игроков.',
+                ),
+                _ruleSection(
+                  '🏠 Монополия и равномерная застройка',
+                  '• Собрав все улицы одного цвета, вы получаете двойную базовую аренду.\n'
+                  '• Дома строятся и продаются строго равномерно: разница между улицами одного цвета не может превышать 1 дом (максимум 4 дома, затем Отель).',
+                ),
+                _ruleSection(
+                  '🏦 Залог и продажа в банк',
+                  '• В меню «Мои улицы» можно заложить улицу за 50% цены (пока на цветовой группе нет домов). С заложенной улицы аренда не берётся, выкупить её можно в любой момент за 55% цены.\n'
+                  '• Незаложенную улицу без домов можно продать обратно в банк за 50% стоимости.',
+                ),
+                _ruleSection(
+                  '🅿️ Призовой фонд «Парковки»',
+                  'Все налоги и штрафы по карточкам «Шанс» копятся на угловой клетке «ПАРКОВКА». Игрок, вставший на неё, забирает весь накопленный банк.',
+                ),
+                _ruleSection(
+                  '🔒 Тюрьма',
+                  'Попав на клетку «В ТЮРЬМУ!» или вытянув арест в «Шансе», игрок переносится на клетку тюрьмы (на его карточке загорается значок 🔒 В ТЮРЬМЕ) и пропускает свой следующий ход.',
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.teal.shade600,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Понятно'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _ruleSection(String title, String body) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.blueGrey.shade800,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: Colors.blueGrey.shade700),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                color: Colors.amberAccent,
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              body,
+              style: const TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.35),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
 int? _gridIndexToBoardIndex(int row, int col) {
 if (row == 10) return 10 - col;
 if (col == 0) return 10 + (10 - row);
@@ -1681,23 +1788,48 @@ return null;
 int _countProperties(int playerIdx) {
 return board.where((t) => t.owner == playerIdx).length;
 }
-@override
-Widget build(BuildContext context) {
-return Scaffold(
-backgroundColor: Colors.blueGrey.shade900,
-body: SafeArea(
-child: Center(
-child: Padding(
-padding: const EdgeInsets.all(6.0),
-child: AspectRatio(
-aspectRatio: 4 / 3,
-child: _buildBoardGrid(),
-),
-),
-),
-),
-);
-}
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.blueGrey.shade900,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final bool isCompactOrPortrait =
+                constraints.maxWidth < constraints.maxHeight || constraints.maxWidth < 760;
+
+            if (isCompactOrPortrait) {
+              return Padding(
+                padding: const EdgeInsets.all(6.0),
+                child: Column(
+                  children: [
+                    AspectRatio(
+                      aspectRatio: 1.0,
+                      child: _buildBoardGrid(showCenterPanel: false),
+                    ),
+                    const SizedBox(height: 6),
+                    Expanded(
+                      child: _buildControlPanel(isCompact: true),
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(6.0),
+                child: AspectRatio(
+                  aspectRatio: 4 / 3,
+                  child: _buildBoardGrid(showCenterPanel: true),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
 Widget _buildHousesIndicator(int houses) {
 if (houses == 0) return const SizedBox.shrink();
 if (houses == 5) {
@@ -1744,7 +1876,7 @@ runSpacing: 2,
 children: present.map((i) => _buildPlayerToken(_colorOf(i), size: size)).toList(),
 );
 }
-Widget _buildBoardGrid() {
+Widget _buildBoardGrid({bool showCenterPanel = true}) {
 return LayoutBuilder(
 builder: (context, constraints) {
 final double cellWidth = constraints.maxWidth / 11;
@@ -1752,6 +1884,18 @@ final double cellHeight = constraints.maxHeight / 11;
 final double cellAspectRatio = cellWidth / cellHeight;
 return Stack(
 children: [
+  Container(
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(10),
+      boxShadow: const [
+        BoxShadow(
+          color: Colors.black87,
+          blurRadius: 18,
+          offset: Offset(0, 14),
+        ),
+      ],
+    ),
+  child:
 GridView.builder(
 physics: const NeverScrollableScrollPhysics(),
 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -1850,54 +1994,92 @@ const SizedBox(height: 1),
 ),
 );
 },
-),
-Center(
-child: FractionallySizedBox(
-widthFactor: 9 / 11,
-heightFactor: 9 / 11,
-child: Padding(
-padding: const EdgeInsets.all(8.0),
-child: Stack(
-children: [
-Center(
-child: IgnorePointer(
-child: Opacity(
-opacity: 0.14,
-child: Transform.rotate(
-angle: -0.45,
-child: Container(
-padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
-decoration: BoxDecoration(
-color: Colors.red.shade800,
-borderRadius: BorderRadius.circular(14),
-border: Border.all(color: Colors.white, width: 3),
-),
-child: const Text(
-'МОНОПОЛИЯ',
-style: TextStyle(
-color: Colors.white,
-fontSize: 36,
-fontWeight: FontWeight.w900,
-letterSpacing: 5,
-),
-),
-),
-),
-),
-),
-),
-_buildControlPanel(),
-],
-),
-),
-),
-),
+              ), // Container
+            ), // Transform
+
+            if (showCenterPanel)
+              Center(
+                child: FractionallySizedBox(
+                  widthFactor: 9 / 11,
+                  heightFactor: 9 / 11,
+                  child: Padding(
+                    padding: const EdgeInsets.all(8.0),
+                    child: Stack(
+                      children: [
+                        Center(
+                          child: IgnorePointer(
+                            child: Opacity(
+                              opacity: 0.14,
+                              child: Transform.rotate(
+                                angle: -0.45,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
+                                  decoration: BoxDecoration(
+                                    color: Colors.red.shade800,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: Colors.white, width: 3),
+                                  ),
+                                  child: const Text(
+                                    'МОНОПОЛИЯ',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 36,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: 5,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        _buildControlPanel(isCompact: false),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            else
+              Center(
+                child: FractionallySizedBox(
+                  widthFactor: 8 / 11,
+                  heightFactor: 8 / 11,
+                  child: IgnorePointer(
+                    child: Opacity(
+                      opacity: 0.14,
+                      child: Transform.rotate(
+                        angle: -0.45,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.red.shade800,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: Colors.white, width: 3),
+                          ),
+                          child: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              'МОНОПОЛИЯ',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 32,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 5,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
 ],
 );
 },
 );
 }
-Widget _buildControlPanel() {
+Widget _buildControlPanel({bool isCompact = false}) {
   bool humanTurn = !isBot[currentPlayer] && !isBankrupt[currentPlayer];
   bool inDebt = humanTurn && money[currentPlayer] < 0;
   bool jailedTurn = humanTurn && inJail[currentPlayer];
@@ -1908,7 +2090,7 @@ if (i != currentPlayer && !isBankrupt[i] && _countProperties(i) > 0) i
 ].isNotEmpty;
 bool canOpenTrade = !isAnimating && humanTurn && _countProperties(currentPlayer) > 0 && hasTradePartner;
 return Container(
-padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.all(isCompact ? 8 : 12),
 decoration: BoxDecoration(
 color: Colors.blueGrey.shade900.withValues(alpha: 0.82),
 borderRadius: BorderRadius.circular(16),
@@ -1953,6 +2135,12 @@ color: SoundFX.enabled ? Colors.tealAccent : Colors.white38,
 size: 22,
 ),
 ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _showRulesDialog,
+                    tooltip: 'Правила и подсказки',
+                    icon: const Icon(Icons.help_outline_rounded, color: Colors.amberAccent, size: 22),
+                  ),
 IconButton(
 visualDensity: VisualDensity.compact,
 onPressed: !isAnimating ? () => _confirmNewGameDialog() : null,
@@ -2130,20 +2318,101 @@ color: bankrupt ? Colors.redAccent : Colors.white,
 ),
 );
 }
-Widget _diceBox(int val) {
-return Container(
-width: 46,
-height: 46,
-alignment: Alignment.center,
-decoration: BoxDecoration(
-color: Colors.blueGrey.shade800,
-borderRadius: BorderRadius.circular(10),
-border: Border.all(color: Colors.white54, width: 2),
-boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2))],
-),
-child: Text('$val', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white)),
-);
-}
+
+  Widget _diceBox(int val) {
+    final Map<int, List<int>> pipMap = {
+      1: List.of([4]),
+      2: List.of([2, 6]),
+      3: List.of([2, 4, 6]),
+      4: List.of([0, 2, 6, 8]),
+      5: List.of([0, 2, 4, 6, 8]),
+      6: List.of([0, 2, 3, 5, 6, 8]),
+    };
+    final activePips = pipMap[val] ?? List.of([4]);
+    final bool isRed = val == 1 || val == 6;
+
+    return Container(
+      width: 48,
+      height: 48,
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(11),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFFFFFFFF),
+            Color(0xFFE6E9EF),
+            Color(0xFFC2C8D4),
+          ],
+          stops: [0.0, 0.55, 1.0],
+        ),
+        border: Border.all(color: Colors.white, width: 1.5),
+        boxShadow: const [
+          BoxShadow(
+            color: Colors.black54,
+            blurRadius: 6,
+            offset: Offset(2, 4),
+          ),
+          BoxShadow(
+            color: Color(0xFF8C96A8),
+            blurRadius: 0,
+            offset: Offset(1.5, 2.5),
+          ),
+        ],
+      ),
+      child: Container(
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(7),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xFFF4F6FA),
+              Color(0xFFFFFFFF),
+            ],
+          ),
+        ),
+        child: GridView.builder(
+          physics: const NeverScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            mainAxisSpacing: 2,
+            crossAxisSpacing: 2,
+          ),
+          itemCount: 9,
+          itemBuilder: (context, idx) {
+            if (!activePips.contains(idx)) return const SizedBox.shrink();
+            return Center(
+              child: Container(
+                width: 7.5,
+                height: 7.5,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    center: const Alignment(0.3, 0.3),
+                    colors: isRed
+                        ? [const Color(0xFFFF5252), const Color(0xFF9E0000)]
+                        : [const Color(0xFF455A64), const Color(0xFF101820)],
+                  ),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.white,
+                      blurRadius: 1,
+                      offset: Offset(0.5, 0.5),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
 Widget _buildPlayerToken(Color baseColor, {double size = 20}) {
 return Container(
 width: size,
