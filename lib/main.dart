@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:audioplayers/audioplayers.dart';
 
 void main() => runApp(const MonopolyApp());
 
@@ -57,23 +59,107 @@ class BoardTile {
 
 class SoundFX {
   static bool enabled = true;
+  static final AudioPlayer _player = AudioPlayer();
 
-  static Future<void> step() async {
-    if (!enabled) return;
-    await SystemSound.play(SystemSoundType.click);
+  // Генератор WAV-звука в памяти (работает и в Chrome, и на iPad без MP3-файлов)
+  static Uint8List _buildToneWav({
+    required double freqStart,
+    required double freqEnd,
+    required int durationMs,
+    double volume = 0.6,
+    bool noiseBurst = false,
+  }) {
+    const int sampleRate = 22050;
+    final int numSamples = (sampleRate * durationMs / 1000).round();
+    final int dataSize = numSamples * 2;
+    final bytes = ByteData(44 + dataSize);
+
+    void writeAscii(int offset, String s) {
+      for (int i = 0; i < s.length; i++) {
+        bytes.setUint8(offset + i, s.codeUnitAt(i));
+      }
+    }
+
+    writeAscii(0, 'RIFF');
+    bytes.setUint32(4, 36 + dataSize, Endian.little);
+    writeAscii(8, 'WAVE');
+    writeAscii(12, 'fmt ');
+    bytes.setUint32(16, 16, Endian.little);
+    bytes.setUint16(20, 1, Endian.little);
+    bytes.setUint16(22, 1, Endian.little);
+    bytes.setUint32(24, sampleRate, Endian.little);
+    bytes.setUint32(28, sampleRate * 2, Endian.little);
+    bytes.setUint16(32, 2, Endian.little);
+    bytes.setUint16(34, 16, Endian.little);
+    writeAscii(36, 'data');
+    bytes.setUint32(40, dataSize, Endian.little);
+
+    final rng = Random(42);
+    double phase = 0;
+    for (int i = 0; i < numSamples; i++) {
+      double t = i / numSamples;
+      double env = pow(1.0 - t, 1.8).toDouble();
+      double freq = freqStart + (freqEnd - freqStart) * t;
+      phase += 2 * pi * freq / sampleRate;
+      double sample = sin(phase);
+      if (noiseBurst) {
+        sample = sample * 0.45 + (rng.nextDouble() * 2 - 1) * 0.55;
+      }
+      int val = (sample * env * volume * 32767).round().clamp(-32768, 32767);
+      bytes.setInt16(44 + i * 2, val, Endian.little);
+    }
+    return bytes.buffer.asUint8List();
   }
 
-  static Future<void> action() async {
+  static final Uint8List _stepWav = _buildToneWav(
+    freqStart: 520,
+    freqEnd: 240,
+    durationMs: 45,
+    volume: 0.45,
+  );
+
+  static final Uint8List _diceHitWav = _buildToneWav(
+    freqStart: 380,
+    freqEnd: 130,
+    durationMs: 55,
+    volume: 0.75,
+    noiseBurst: true,
+  );
+
+  static final Uint8List _actionWav = _buildToneWav(
+    freqStart: 580,
+    freqEnd: 980,
+    durationMs: 160,
+    volume: 0.55,
+  );
+
+  static final Uint8List _alertWav = _buildToneWav(
+    freqStart: 280,
+    freqEnd: 140,
+    durationMs: 240,
+    volume: 0.65,
+  );
+
+  static Future<void> _playBytes(Uint8List data) async {
     if (!enabled) return;
-    await SystemSound.play(SystemSoundType.click);
-    await Future.delayed(const Duration(milliseconds: 60));
-    await SystemSound.play(SystemSoundType.click);
+    try {
+      await _player.stop();
+      await _player.play(BytesSource(data));
+    } catch (_) {}
   }
 
-  static Future<void> alert() async {
+  static Future<void> step() async => _playBytes(_stepWav);
+
+  static Future<void> diceRoll() async {
     if (!enabled) return;
-    await SystemSound.play(SystemSoundType.alert);
+    final delays = List.of([55, 65, 80, 105, 145, 190]);
+    for (final ms in delays) {
+      await _playBytes(_diceHitWav);
+      await Future.delayed(Duration(milliseconds: ms));
+    }
   }
+  static Future<void> action() async => _playBytes(_actionWav);
+  static Future<void> alert() async => _playBytes(_alertWav);
 }
 
 enum BotDifficulty { easy, hard }
@@ -89,20 +175,29 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   final Random _rng = Random();
   late List<BoardTile> board;
 
-  static const Color playerColor = Color.fromARGB(255, 16, 237, 237);
-  static const Color botColor = Color.fromARGB(255, 201, 218, 11);
+  static const List<Color> playerColors = [
+    Color.fromARGB(255, 16, 237, 237),  // 1: Бирюзовый
+    Color.fromARGB(255, 201, 218, 11),  // 2: Жёлто-лаймовый
+    Color.fromARGB(255, 46, 204, 113),  // 3: Зелёный
+    Color.fromARGB(255, 179, 102, 255), // 4: Фиолетовый
+  ];
 
+  int playerCount = 2;
+  List<String> playerNames = ['Игрок 1', 'Бот 1'];
+  List<bool> isBot = [false, true];
   List<int> positions = List.filled(2, 0);
   List<int> money = List.filled(2, 1500);
   List<bool> inJail = List.filled(2, false);
+  List<bool> isBankrupt = List.filled(2, false);
+
   int freeParkingPot = 0;
   int currentPlayer = 0;
   int dice1 = 1;
   int dice2 = 1;
   bool isAnimating = false;
-  List<String> logs = List.of(['Добро пожаловать в Монополию! Ваш ход.']);
+  List<String> logs = ['Добро пожаловать в Монополию!'];
 
-  static const String _saveKey = 'monopoly_saved_game_v1';
+  static const String _saveKey = 'monopoly_saved_game_v2';
   BotDifficulty difficulty = BotDifficulty.hard;
 
   @override
@@ -112,13 +207,22 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
     _loadSavedGame();
   }
 
+  Color _colorOf(int idx) => playerColors[idx % playerColors.length];
+  String _playerName(int idx) =>
+      (idx >= 0 && idx < playerNames.length) ? playerNames[idx] : 'Игрок ${idx + 1}';
+
   Future<void> _saveGame() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final data = {
+        'playerCount': playerCount,
+        'playerNames': playerNames,
+        'isBot': isBot,
         'positions': positions,
         'money': money,
         'inJail': inJail,
+        'isBankrupt': isBankrupt,
+        'freeParkingPot': freeParkingPot,
         'currentPlayer': currentPlayer,
         'dice1': dice1,
         'dice2': dice2,
@@ -141,138 +245,299 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_saveKey);
-      if (raw == null) return;
+      if (raw == null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _confirmNewGameDialog(isInitial: true);
+        });
+        return;
+      }
       final data = jsonDecode(raw) as Map<String, dynamic>;
       setState(() {
+        playerCount = data['playerCount'] ?? 2;
+        playerNames = List<String>.from(data['playerNames'] ?? ['Игрок 1', 'Бот 1']);
+        isBot = List<bool>.from(data['isBot'] ?? [false, true]);
         positions = List<int>.from(data['positions']);
         money = List<int>.from(data['money']);
         inJail = List<bool>.from(data['inJail']);
+        isBankrupt = List<bool>.from(data['isBankrupt'] ?? List.filled(playerCount, false));
+        freeParkingPot = data['freeParkingPot'] ?? 0;
         currentPlayer = data['currentPlayer'] ?? 0;
         dice1 = data['dice1'] ?? 1;
         dice2 = data['dice2'] ?? 1;
-        difficulty = BotDifficulty.values.elementAt(data['difficulty'] ?? 1);
+        difficulty = BotDifficulty.values[data['difficulty'] ?? 1];
         SoundFX.enabled = data['sound'] ?? true;
-        logs = List<String>.from(data['logs'] ?? List.of(['Партия восстановлена!']));
+        logs = List<String>.from(data['logs'] ?? ['Партия восстановлена!']);
         final tilesData = data['tiles'] as List<dynamic>;
         for (int i = 0; i < board.length && i < tilesData.length; i++) {
-          final item = tilesData.elementAt(i) as Map<String, dynamic>;
-          board.elementAt(i).owner = item['owner'];
-          board.elementAt(i).houses = item['houses'] ?? 0;
-          board.elementAt(i).isMortgaged = item['isMortgaged'] ?? false;
+          final item = tilesData[i] as Map<String, dynamic>;
+          board[i].owner = item['owner'];
+          board[i].houses = item['houses'] ?? 0;
+          board[i].isMortgaged = item['isMortgaged'] ?? false;
         }
       });
-      if (currentPlayer == 1) {
+      if (isBot[currentPlayer] && !isBankrupt[currentPlayer]) {
         Future.delayed(const Duration(milliseconds: 900), _takeTurn);
       }
     } catch (_) {}
   }
 
-  Future<void> _startNewGame(BotDifficulty chosen) async {
+  Future<void> _startNewGame({
+    required int count,
+    required List<String> names,
+    required List<bool> bots,
+    required BotDifficulty chosen,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_saveKey);
     setState(() {
+      playerCount = count;
+      playerNames = List<String>.from(names);
+      isBot = List<bool>.from(bots);
       difficulty = chosen;
-      positions = List.filled(2, 0);
-      money = List.filled(2, 1500);
-      inJail = List.filled(2, false);
+      positions = List.filled(count, 0);
+      money = List.filled(count, 1500);
+      inJail = List.filled(count, false);
+      isBankrupt = List.filled(count, false);
+      freeParkingPot = 0;
       currentPlayer = 0;
       dice1 = 1;
       dice2 = 1;
       isAnimating = false;
-      logs = List.of([
-        'Новая игра (${chosen == BotDifficulty.easy ? "Лёгкий бот" : "Сложный бот"})! Ваш ход.'
-      ]);
+      logs = [
+        'Новая игра ($count игроков, ${chosen == BotDifficulty.easy ? "Новичок" : "Акула бизнеса"})! Ходит ${names[0]}.'
+      ];
       _initBoard();
     });
     await _saveGame();
+    if (isBot[0]) {
+      Future.delayed(const Duration(milliseconds: 800), _takeTurn);
+    }
   }
 
-  void _confirmNewGameDialog() {
+  void _confirmNewGameDialog({bool isInitial = false}) {
     if (isAnimating) return;
-    BotDifficulty selected = difficulty;
+    int selectedCount = playerCount;
+    BotDifficulty selectedDiff = difficulty;
+
+    final List<TextEditingController> controllers = List.generate(4, (i) {
+      String defaultName;
+      if (i < playerNames.length) {
+        defaultName = playerNames[i];
+      } else {
+        defaultName = i == 0 ? 'Игрок 1' : 'Бот $i';
+      }
+      return TextEditingController(text: defaultName);
+    });
+
+    final List<bool> slotIsBot = List.generate(4, (i) {
+      if (i < isBot.length) return isBot[i];
+      return i > 0;
+    });
+
     showDialog(
       context: context,
+      barrierDismissible: !isInitial,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           backgroundColor: Colors.blueGrey.shade900,
-          title: const Text('Новая игра', style: TextStyle(color: Colors.white)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: List.of([
-              const Text(
-                'Выберите уровень сложности компьютера:',
-                style: TextStyle(color: Colors.white70),
-              ),
-              const SizedBox(height: 10),
-              RadioListTile<BotDifficulty>(
-                value: BotDifficulty.easy,
-                groupValue: selected,
-                activeColor: playerColor,
-                title: const Text(
-                  'Новичок',
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                ),
-                subtitle: const Text(
-                  'Редко строит дома, уступчив на аукционе',
-                  style: TextStyle(color: Colors.white60, fontSize: 12),
-                ),
-                onChanged: (v) => setDialogState(() => selected = v!),
-              ),
-              RadioListTile<BotDifficulty>(
-                value: BotDifficulty.hard,
-                groupValue: selected,
-                activeColor: botColor,
-                title: const Text(
-                  'Акула бизнеса',
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                ),
-                subtitle: const Text(
-                  'Активно скупает улицы и строит отели',
-                  style: TextStyle(color: Colors.white60, fontSize: 12),
-                ),
-                onChanged: (v) => setDialogState(() => selected = v!),
-              ),
-            ]),
+          title: Text(
+            isInitial ? 'Настройка партии' : 'Новая игра',
+            style: const TextStyle(color: Colors.white),
           ),
-          actions: List.of([
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Отмена', style: TextStyle(color: Colors.white60)),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                _startNewGame(selected);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.teal.shade600,
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('Начать'),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Количество игроков:',
+                    style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [2, 3, 4].map((cnt) {
+                      bool active = selectedCount == cnt;
+                      return Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: ChoiceChip(
+                            label: Center(
+                              child: Text(
+                                '$cnt игрока',
+                                style: TextStyle(
+                                  color: active ? Colors.black : Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            selected: active,
+                            selectedColor: Colors.tealAccent,
+                            backgroundColor: Colors.blueGrey.shade800,
+                            onSelected: (_) => setDialogState(() => selectedCount = cnt),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Участники (введите имена и выберите Человек или Бот):',
+                    style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  const SizedBox(height: 8),
+...List.generate(selectedCount, (i) {
+final color = _colorOf(i);
+return Container(
+margin: const EdgeInsets.only(bottom: 8),
+padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+decoration: BoxDecoration(
+color: Colors.blueGrey.shade800,
+borderRadius: BorderRadius.circular(10),
+border: Border.all(color: color, width: 1.5),
+),
+child: Row(
+children: [
+Container(
+width: 18,
+height: 18,
+decoration: BoxDecoration(
+color: color,
+shape: BoxShape.circle,
+border: Border.all(color: Colors.black, width: 1.2),
+),
+),
+const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: controllers[i],
+                              enabled: !slotIsBot[i],
+                              style: TextStyle(
+                                color: slotIsBot[i] ? Colors.white54 : Colors.white,
+                                fontSize: 14,
+                              ),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                hintText: 'Введите имя игрока',
+                                hintStyle: const TextStyle(color: Colors.white38),
+                                border: InputBorder.none,
+                                suffixIcon: slotIsBot[i]
+                                    ? const Icon(Icons.lock_outline, size: 15, color: Colors.white38)
+                                    : const Icon(Icons.edit, size: 15, color: Colors.white54),
+                                suffixIconConstraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                              ),
+                            ),
+                          ),
 
-  void _initBoard() {
-    board = List.of([
-      BoardTile(name: 'СТАРТ\n+200', type: TileType.start),
-      BoardTile(name: 'Житная ул.', type: TileType.property, color: Colors.brown, groupId: 'brown', price: 60, baseRent: 10, houseCost: 50),
-      BoardTile(name: 'Шанс', type: TileType.chance),
-      BoardTile(name: 'Нагатинская', type: TileType.property, color: Colors.brown, groupId: 'brown', price: 60, baseRent: 12, houseCost: 50),
-      BoardTile(name: 'Налог\n-100', type: TileType.tax, price: 100),
-      BoardTile(name: 'Рижская ж/д', type: TileType.property, color: Colors.blue, groupId: 'railroad', price: 200, baseRent: 35),
-      BoardTile(name: 'Варшавское ш.', type: TileType.property, color: const Color.fromARGB(255, 246, 122, 238), groupId: 'lightblue', price: 100, baseRent: 18, houseCost: 50),
-      BoardTile(name: 'Шанс', type: TileType.chance, imagePath: 'assets/chance.png'),
-      BoardTile(name: 'Огарева ул.', type: TileType.property, color: const Color.fromARGB(255, 246, 122, 238), groupId: 'lightblue', price: 100, baseRent: 18, houseCost: 50),
-      BoardTile(name: 'Парковая ул.', type: TileType.property, color: const Color.fromARGB(255, 246, 122, 238), groupId: 'lightblue', price: 120, baseRent: 22, houseCost: 50),
-      BoardTile(name: 'ТЮРЬМА', type: TileType.jail, imagePath: 'assets/jail.png'),
-      BoardTile(name: 'Полянка ул.', type: TileType.property, color: Colors.purple, groupId: 'darkred', price: 140, baseRent: 26, houseCost: 100),
-      BoardTile(name: 'Электросеть', type: TileType.property, color: Colors.blueGrey.shade400, groupId: 'utility', price: 150, baseRent: 30),
-      BoardTile(name: 'Сретенка ул.', type: TileType.property, color: Colors.purple, groupId: 'darkred', price: 140, baseRent: 26, houseCost: 100),
-      BoardTile(name: 'Ростовская', type: TileType.property, color: Colors.purple, groupId: 'darkred', price: 160, baseRent: 30, houseCost: 100),
+const SizedBox(width: 8),
+                          ToggleButtons(
+                            isSelected: [!slotIsBot[i], slotIsBot[i]],
+                            onPressed: (btnIdx) {
+                              setDialogState(() {
+                                slotIsBot[i] = btnIdx == 1;
+                                final txt = controllers[i].text.trim();
+                                if (slotIsBot[i]) {
+                                  controllers[i].text = 'Бот ${i + 1}';
+                                } else if (!slotIsBot[i] && txt.startsWith('Бот')) {
+                                  controllers[i].text = 'Игрок ${i + 1}';
+                                }
+                              });
+                            },
+                            borderRadius: BorderRadius.circular(8),
+selectedColor: Colors.black,
+fillColor: color,
+color: Colors.white70,
+constraints: const BoxConstraints(minHeight: 30, minWidth: 68),
+children: const [
+Text('Человек', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+Text('Бот', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+],
+),
+],
+),
+);
+}),
+const SizedBox(height: 10),
+const Text(
+'Сложность ботов:',
+style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold, fontSize: 13),
+),
+RadioListTile(
+dense: true,
+value: BotDifficulty.easy,
+groupValue: selectedDiff,
+activeColor: playerColors[0],
+title: const Text('Новичок', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+subtitle: const Text('Редко строит дома, уступчив на аукционе', style: TextStyle(color: Colors.white60, fontSize: 11)),
+onChanged: (v) => setDialogState(() => selectedDiff = v!),
+),
+RadioListTile(
+dense: true,
+value: BotDifficulty.hard,
+groupValue: selectedDiff,
+activeColor: playerColors[1],
+title: const Text('Акула бизнеса', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+subtitle: const Text('Активно скупает улицы и строит отели', style: TextStyle(color: Colors.white60, fontSize: 11)),
+onChanged: (v) => setDialogState(() => selectedDiff = v!),
+),
+],
+),
+),
+),
+actions: [
+if (!isInitial)
+TextButton(
+onPressed: () => Navigator.pop(ctx),
+child: const Text('Отмена', style: TextStyle(color: Colors.white60)),
+),
+ElevatedButton(
+onPressed: () {
+if (!slotIsBot.take(selectedCount).contains(false)) {
+SoundFX.alert();
+return;
+}
+final finalNames = List.generate(selectedCount, (i) {
+final raw = controllers[i].text.trim();
+return raw.isEmpty ? (slotIsBot[i] ? 'Бот ${i + 1}' : 'Игрок ${i + 1}') : raw;
+});
+final finalBots = slotIsBot.take(selectedCount).toList();
+Navigator.pop(ctx);
+_startNewGame(
+count: selectedCount,
+names: finalNames,
+bots: finalBots,
+chosen: selectedDiff,
+);
+},
+style: ElevatedButton.styleFrom(
+backgroundColor: Colors.teal.shade600,
+foregroundColor: Colors.white,
+),
+child: const Text('Начать игру'),
+),
+],
+),
+),
+);
+}
+void _initBoard() {
+board = [
+BoardTile(name: 'СТАРТ\n+200', type: TileType.start),
+BoardTile(name: 'Житная ул.', type: TileType.property, color: Colors.brown, groupId: 'brown', price: 60, baseRent: 10, houseCost: 50),
+BoardTile(name: 'Шанс', type: TileType.chance),
+BoardTile(name: 'Нагатинская', type: TileType.property, color: Colors.brown, groupId: 'brown', price: 60, baseRent: 12, houseCost: 50),
+BoardTile(name: 'Налог\n-100', type: TileType.tax, price: 100),
+BoardTile(name: 'Рижская ж/д', type: TileType.property, color: Colors.blue, groupId: 'railroad', price: 200, baseRent: 35),
+BoardTile(name: 'Варшавское ш.', type: TileType.property, color: const Color.fromARGB(255, 246, 122, 238), groupId: 'lightblue', price: 100, baseRent: 18, houseCost: 50),
+BoardTile(name: 'Шанс', type: TileType.chance, imagePath: 'assets/chance.png'),
+BoardTile(name: 'Огарева ул.', type: TileType.property, color: const Color.fromARGB(255, 246, 122, 238), groupId: 'lightblue', price: 100, baseRent: 18, houseCost: 50),
+BoardTile(name: 'Парковая ул.', type: TileType.property, color: const Color.fromARGB(255, 246, 122, 238), groupId: 'lightblue', price: 120, baseRent: 22, houseCost: 50),
+BoardTile(name: 'ТЮРЬМА', type: TileType.jail, imagePath: 'assets/jail.png'),
+BoardTile(name: 'Полянка ул.', type: TileType.property, color: Colors.purple, groupId: 'darkred', price: 140, baseRent: 26, houseCost: 100),
+BoardTile(name: 'Электросеть', type: TileType.property, color: Colors.blueGrey.shade400, groupId: 'utility', price: 150, baseRent: 30),
+BoardTile(name: 'Сретенка ул.', type: TileType.property, color: Colors.purple, groupId: 'darkred', price: 140, baseRent: 26, houseCost: 100),
+BoardTile(name: 'Ростовская', type: TileType.property, color: Colors.purple, groupId: 'darkred', price: 160, baseRent: 30, houseCost: 100),
 BoardTile(name: 'Курская ж/д', type: TileType.property, color: Colors.blue, groupId: 'railroad', price: 200, baseRent: 35),
 BoardTile(name: 'Рязанский пр.', type: TileType.property, color: const Color.fromARGB(255, 116, 26, 26), groupId: 'orange', price: 180, baseRent: 34, houseCost: 100),
 BoardTile(name: 'Шанс', type: TileType.chance, imagePath: 'assets/chance.png'),
@@ -298,7 +563,7 @@ BoardTile(name: 'Налог\n-150', type: TileType.tax, price: 150),
 BoardTile(name: 'Малая Бронная', type: TileType.property, color: Colors.black87, groupId: 'indigo', price: 350, baseRent: 75, houseCost: 200),
 BoardTile(name: 'Шанс', type: TileType.chance, imagePath: 'assets/chance.png'),
 BoardTile(name: 'Арбат', type: TileType.property, color: Colors.black87, groupId: 'indigo', price: 400, baseRent: 90, houseCost: 200),
-]);
+];
 }
 bool _hasMonopoly(int playerIdx, String groupId) {
 if (groupId.isEmpty) return false;
@@ -306,21 +571,19 @@ final groupTiles = board.where((t) => t.groupId == groupId).toList();
 if (groupTiles.isEmpty) return false;
 return groupTiles.every((t) => t.owner == playerIdx && !t.isMortgaged);
 }
-  bool _canBuildEvenly(int player, BoardTile tile) {
-    if (tile.groupId.isEmpty || tile.houses >= 5 || tile.isMortgaged) return false;
-    final groupTiles = board.where((t) => t.groupId == tile.groupId).toList();
-    if (groupTiles.any((t) => t.owner != player || t.isMortgaged)) return false;
-    int minHouses = groupTiles.map((t) => t.houses).reduce((a, b) => a < b ? a : b);
-    return tile.houses == minHouses;
-  }
-
-  bool _canSellHouseEvenly(int player, BoardTile tile) {
-    if (tile.groupId.isEmpty || tile.houses <= 0) return false;
-    final groupTiles = board.where((t) => t.groupId == tile.groupId).toList();
-    int maxHouses = groupTiles.map((t) => t.houses).reduce((a, b) => a > b ? a : b);
-    return tile.houses == maxHouses;
-  }
-
+bool _canBuildEvenly(int player, BoardTile tile) {
+if (tile.groupId.isEmpty || tile.houses >= 5 || tile.isMortgaged) return false;
+final groupTiles = board.where((t) => t.groupId == tile.groupId).toList();
+if (groupTiles.any((t) => t.owner != player || t.isMortgaged)) return false;
+int minHouses = groupTiles.map((t) => t.houses).reduce((a, b) => a < b ? a : b);
+return tile.houses == minHouses;
+}
+bool _canSellHouseEvenly(int player, BoardTile tile) {
+if (tile.groupId.isEmpty || tile.houses <= 0) return false;
+final groupTiles = board.where((t) => t.groupId == tile.groupId).toList();
+int maxHouses = groupTiles.map((t) => t.houses).reduce((a, b) => a > b ? a : b);
+return tile.houses == maxHouses;
+}
 bool _wouldCompleteMonopoly(int playerIdx, BoardTile targetTile, BoardTile? givenAwayTile) {
 if (targetTile.groupId.isEmpty) return false;
 final groupTiles = board.where((t) => t.groupId == targetTile.groupId).toList();
@@ -351,10 +614,10 @@ if (tile.houses == 0) {
 return _hasMonopoly(owner, tile.groupId) ? tile.baseRent * 2 : tile.baseRent;
 }
 final multipliers = List.of([1, 5, 15, 35, 60, 100]);
-return tile.baseRent * multipliers.elementAt(tile.houses);
+return tile.baseRent * multipliers[tile.houses];
 }
 int _totalNetWorth(int playerIdx) {
-int total = money.elementAt(playerIdx);
+int total = money[playerIdx];
 for (var t in board.where((t) => t.owner == playerIdx)) {
 total += t.isMortgaged ? (t.price ~/ 4) : (t.price ~/ 2);
 total += t.houses * (t.houseCost ~/ 2);
@@ -364,26 +627,33 @@ return total;
 void _addLog(String msg) {
 setState(() {
 logs.insert(0, msg);
-if (logs.length > 45) logs.removeLast();
+if (logs.length > 50) logs.removeLast();
 });
 }
-String _playerName(int idx) => idx == 0 ? 'Вы' : 'Компьютер';
 Future _takeTurn() async {
 if (isAnimating) return;
-if (currentPlayer == 0 && money.elementAt(0) < 0) {
-_openMyPropertiesSheet();
-return;
-}
-setState(() => isAnimating = true);
 int p = currentPlayer;
-if (inJail.elementAt(p)) {
-_addLog('${_playerName(p)} пропускает ход в тюрьме.');
-inJail.setAll(p, List.filled(1, false));
-await SoundFX.alert();
-await Future.delayed(const Duration(milliseconds: 800));
+if (isBankrupt[p]) {
 _endTurn();
 return;
 }
+if (!isBot[p] && money[p] < 0) {
+_openMyPropertiesSheet(p);
+return;
+}
+setState(() => isAnimating = true);
+if (inJail[p]) {
+      _addLog('${_playerName(p)} пропускает ход в тюрьме.');
+      setState(() {
+        inJail[p] = false;
+      });
+      await _saveGame();
+      await SoundFX.alert();
+      await Future.delayed(const Duration(milliseconds: 900));
+      _endTurn();
+      return;
+}
+
 await SoundFX.action();
 int d1 = _rng.nextInt(6) + 1;
 int d2 = _rng.nextInt(6) + 1;
@@ -394,470 +664,530 @@ dice2 = d2;
 int steps = d1 + d2;
 _addLog('${_playerName(p)} выбрасывает $d1 + $d2 = $steps');
 for (int i = 0; i < steps; i++) {
-await Future.delayed(const Duration(milliseconds: 150));
+await Future.delayed(const Duration(milliseconds: 140));
 await SoundFX.step();
 setState(() {
-int nextPos = (positions.elementAt(p) + 1) % 40;
-positions.setAll(p, List.filled(1, nextPos));
+int nextPos = (positions[p] + 1) % 40;
+positions[p] = nextPos;
 if (nextPos == 0) {
-money.setAll(p, List.filled(1, money.elementAt(p) + 200));
+money[p] += 200;
 _addLog('${_playerName(p)} проходит СТАРТ и получает +200!');
 SoundFX.action();
 }
 });
 }
-await _handleTile(p, board.elementAt(positions.elementAt(p)));
+await _handleTile(p, board[positions[p]]);
 }
-  Future _handleTile(int p, BoardTile tile) async {
-    if (tile.type == TileType.property) {
-      if (tile.owner == null) {
-        bool bought = false;
-        if (p == 0 && money.elementAt(0) >= tile.price) {
-          bool buy = await _askBuyDialog(tile);
-          if (buy) {
-            await SoundFX.action();
-            setState(() {
-              money.setAll(0, List.filled(1, money.elementAt(0) - tile.price));
-              tile.owner = 0;
-            });
-            _addLog('Вы купили «${tile.name}» за ${tile.price}.');
-            if (_hasMonopoly(0, tile.groupId)) {
-              _addLog('Монополия! Вы собрали всю цветовую группу!');
-            }
-            bought = true;
-          }
-        } else if (p == 1 && money.elementAt(1) >= tile.price + (difficulty == BotDifficulty.easy ? 320 : 160)) {
-          await SoundFX.action();
-          setState(() {
-            money.setAll(1, List.filled(1, money.elementAt(1) - tile.price));
-            tile.owner = 1;
-          });
-          _addLog('Компьютер купил «${tile.name}» за ${tile.price}.');
-          bought = true;
-        }
-
-        int startBid = (tile.price * 0.5).round();
-        int botReserve = difficulty == BotDifficulty.easy ? 180 : 120;
-        bool playerCanBid = money.elementAt(0) >= startBid;
-        bool botCanBid = money.elementAt(1) >= startBid + botReserve;
-
-        if (!bought && (playerCanBid || botCanBid)) {
-          _addLog('Отказ от покупки «${tile.name}» — начинается аукцион!');
-          await _runAuctionDialog(tile);
-        } else if (!bought) {
-          _addLog('У игроков недостаточно средств для аукциона за «${tile.name}».');
-        }
-      } else if (tile.owner != p) {
-        if (tile.isMortgaged) {
-          _addLog('Улица «${tile.name}» заложена — аренда не взимается.');
-        } else {
-          await SoundFX.alert();
-          int owner = tile.owner!;
-          int rent = _calculateRent(tile);
-          setState(() {
-            money.setAll(p, List.filled(1, money.elementAt(p) - rent));
-            money.setAll(owner, List.filled(1, money.elementAt(owner) + rent));
-          });
-          _addLog('${_playerName(p)} платит аренду $rent игроку ${_playerName(owner)}.');
-        }
-      }
-        } else if (tile.type == TileType.tax) {
-      await SoundFX.alert();
-      setState(() {
-        money.setAll(p, List.filled(1, money.elementAt(p) - tile.price));
-        freeParkingPot += tile.price;
-      });
-      _addLog('${_playerName(p)} платит налог ${tile.price} (фонд Парковки: $freeParkingPot).');
-    } else if (tile.type == TileType.parking) {
-      if (freeParkingPot > 0) {
-        await SoundFX.action();
-        int won = freeParkingPot;
-        setState(() {
-          money.setAll(p, List.filled(1, money.elementAt(p) + won));
-          freeParkingPot = 0;
-        });
-        _addLog('Джекпот! ${_playerName(p)} забирает призовой фонд Парковки: +$won!');
-      } else {
-        _addLog('${_playerName(p)} отдыхает на Парковке (фонд пока пуст).');
-      }
-    } else if (tile.type == TileType.chance) {
-      await _triggerChanceCard(p);
-    } else if (tile.type == TileType.goToJail) {
-      await SoundFX.alert();
-      setState(() {
-        positions.setAll(p, List.filled(1, 10));
-        inJail.setAll(p, List.filled(1, true));
-      });
-      _addLog('${_playerName(p)} отправляется в тюрьму!');
-    }
-
-    if (p == 1) {
-      _botManageProperties();
-    }
-    if (_totalNetWorth(0) < 0 || _totalNetWorth(1) < 0) {
-      await SoundFX.alert();
-      _showGameOverDialog();
-      return;
-    }
-    if (p == 0 && money.elementAt(0) < 0) {
-      setState(() => isAnimating = false);
-      _addLog('Недостаточно средств! Откройте «Мои улицы», чтобы продать или заложить имущество.');
-      return;
-    }
-    _endTurn();
-  }
-
-  Future _triggerChanceCard(int p) async {
-    int cardIdx = _rng.nextInt(10);
-    String title = 'Карточка «ШАНС»';
-    String description = '';
-    bool isPositive = true;
-    int? moveToIndex;
-    bool passStartBonus = false;
-    switch (cardIdx) {
-      case 0:
-        description = 'Отправляйтесь на поле «СТАРТ» и получите +200!';
-        moveToIndex = 0;
-        passStartBonus = true;
-        break;
-      case 1:
-        description = 'Поездка на «Арбат»! Если улица свободна — можете её купить, если занята — заплатите аренду.';
-        moveToIndex = 39;
-        passStartBonus = true;
-        break;
-      case 2:
-        description = 'Отправляйтесь на «Тверскую ул.». Если пройдёте через «СТАРТ», получите +200.';
-        moveToIndex = 21;
-        passStartBonus = true;
-        break;
-      case 3:
-        description = 'Дорожные работы: вернитесь на 3 клетки назад!';
-        moveToIndex = (positions.elementAt(p) - 3 + 40) % 40;
-        passStartBonus = false;
-        isPositive = false;
-        break;
-      case 4:
-        int housesCount = 0;
-        int hotelsCount = 0;
-        for (var t in board.where((t) => t.owner == p)) {
-          if (t.houses == 5) {
-            hotelsCount++;
-          } else {
-            housesCount += t.houses;
-          }
-        }
-        int repairCost = housesCount * 25 + hotelsCount * 100;
-        if (repairCost > 0) {
-          description = 'Капитальный ремонт недвижимости: заплатите по 25 за каждый дом ($housesCount шт.) и по 100 за отель ($hotelsCount шт.). Итого: -$repairCost.';
-          setState(() {
-            money.setAll(p, List.filled(1, money.elementAt(p) - repairCost));
-            freeParkingPot += repairCost;
-          });
-
-          isPositive = false;
-        } else {
-          description = 'Капитальный ремонт недвижимости: у вас нет домов и отелей, платить ничего не нужно!';
-        }
-        break;
-      case 5:
-        description = 'Банк выплачивает вам дивиденды по акциям: +150.';
-        setState(() => money.setAll(p, List.filled(1, money.elementAt(p) + 150)));
-        break;
-      case 6:
-        description = 'Вы выиграли городской конкурс благоустройства! Получите приз +100.';
-        setState(() => money.setAll(p, List.filled(1, money.elementAt(p) + 100)));
-        break;
-      case 7:
-        description = 'Штраф за нарушение правил парковки: заплатите -75.';
-        setState(() {
-          money.setAll(p, List.filled(1, money.elementAt(p) - 75));
-          freeParkingPot += 75;
-        });
-        isPositive = false;
-        break;
-      case 8:
-        description = 'Оплата медицинских услуг: заплатите -100.';
-        setState(() {
-          money.setAll(p, List.filled(1, money.elementAt(p) - 100));
-          freeParkingPot += 100;
-        });
-        isPositive = false;
-        break;
-      case 9:
-        description = 'Арест за финансовые махинации! Вы отправляетесь прямо в Тюрьму без прохождения Старта.';
-        isPositive = false;
-        break;
-    }
-    if (isPositive) {
-      await SoundFX.action();
-    } else {
-      await SoundFX.alert();
-    }
-    _addLog('Шанс (${_playerName(p)}): $description');
-    await showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.blueGrey.shade900,
-        title: Row(
-          children: List.of([
-            const Icon(Icons.help_outline_rounded, color: Colors.orangeAccent, size: 28),
-            const SizedBox(width: 10),
-            Text(title, style: const TextStyle(color: Colors.orangeAccent, fontSize: 18)),
-          ]),
-        ),
-        content: Text(
-          'Игрок: ${_playerName(p)}\n\n$description',
-          style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.3),
-        ),
-        actions: List.of([
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.orange.shade800, foregroundColor: Colors.white),
-            child: const Text('Принять'),
-          ),
-        ]),
-      ),
-    );
-    if (cardIdx == 9) {
-      setState(() {
-        positions.setAll(p, List.filled(1, 10));
-        inJail.setAll(p, List.filled(1, true));
-      });
-      return;
-    }
-    if (moveToIndex != null) {
-      int oldPos = positions.elementAt(p);
-      setState(() {
-        if (passStartBonus && moveToIndex! <= oldPos && moveToIndex != oldPos) {
-          money.setAll(p, List.filled(1, money.elementAt(p) + 200));
-          _addLog('${_playerName(p)} получает +200 за прохождение Старта!');
-        }
-        positions.setAll(p, List.filled(1, moveToIndex!));
-      });
-      if (moveToIndex != 0) {
-        await _handleTile(p, board.elementAt(moveToIndex));
-      }
-    }
-  }
-  Future _runAuctionDialog(BoardTile tile) async {
-    int currentBid = (tile.price * 0.5).round();
-    int? highestBidder;
-    bool playerPassed = false;
-    bool botPassed = false;
-
-    int botReserve = difficulty == BotDifficulty.easy ? 180 : 120;
-    double botMultiplier = difficulty == BotDifficulty.easy ? 0.8 : 0.95;
-    int botMaxBid = (tile.price * botMultiplier).round();
-    if (_wouldCompleteMonopoly(1, tile, null)) {
-      botMaxBid = (tile.price * 1.25).round();
-    }
-    if (botMaxBid > money.elementAt(1) - botReserve) {
-      botMaxBid = money.elementAt(1) - botReserve;
-    }
-    if (botMaxBid < currentBid) {
-      botPassed = true; // Бот сразу пасует, если стартовая цена выше его лимита
-    }
-
-    String statusText = botPassed
-        ? 'Стартовая цена: $currentBid. Компьютер отказался от торгов — вы можете забрать улицу по минимальной цене!'
-        : 'Стартовая цена аукциона: $currentBid. Сделайте ставку или спасуйте.';
-
-    await showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          void makePlayerBid(int increment) {
-            int nextBid = highestBidder == null ? currentBid : currentBid + increment;
-            if (nextBid > money.elementAt(0)) return;
-            SoundFX.step();
-            currentBid = nextBid;
-            highestBidder = 0;
-
-            if (!botPassed) {
-              int botNextBid = currentBid + 10;
-              if (botNextBid <= botMaxBid) {
-                currentBid = botNextBid;
-                highestBidder = 1;
-                statusText = 'Компьютер перебил ставку! Текущая цена: $currentBid (лидер: Компьютер).';
-              } else {
-                botPassed = true;
-                statusText = 'Компьютер спасовал! Ваша ставка $currentBid побеждает.';
-              }
-            } else {
-              statusText = 'Ваша ставка: $currentBid.';
-            }
-            setDialogState(() {});
-          }
-
-          void playerPass() {
-            SoundFX.alert();
-            playerPassed = true;
-            if (highestBidder == null && !botPassed && botMaxBid >= currentBid) {
-              highestBidder = 1;
-              botPassed = true;
-              statusText = 'Вы спасовали. Компьютер забирает улицу по стартовой цене $currentBid!';
-            } else if (highestBidder == 1) {
-              botPassed = true;
-              statusText = 'Вы спасовали. Победил Компьютер со ставкой $currentBid!';
-            } else {
-              botPassed = true;
-              statusText = 'Оба игрока спасовали. Улица остаётся в банке.';
-            }
-            setDialogState(() {});
-          }
-
-          bool auctionFinished = playerPassed || (botPassed && highestBidder == 0);
-
-          return AlertDialog(
-            backgroundColor: Colors.blueGrey.shade900,
-            title: Row(
-              children: List.of([
-                const Icon(Icons.gavel_rounded, color: Colors.amberAccent),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text('Аукцион: ${tile.name}', style: const TextStyle(color: Colors.white, fontSize: 18)),
-                ),
-              ]),
-            ),
-            content: SizedBox(
-              width: 440,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: List.of([
-                  Text('Номинал: ${tile.price} | Базовая аренда: ${tile.baseRent}', style: const TextStyle(color: Colors.white70, fontSize: 13)),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.blueGrey.shade800,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.5)),
-                    ),
-                    child: Column(
-                      children: List.of([
-                        Text(
-                          highestBidder == null ? 'Стартовая цена: $currentBid' : 'Текущая ставка: $currentBid',
-                          style: const TextStyle(color: Colors.amberAccent, fontSize: 20, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          highestBidder == null
-                              ? 'Ставок пока нет'
-                              : 'Лидирует: ${_playerName(highestBidder!)}',
-                          style: const TextStyle(color: Colors.white, fontSize: 14),
-                        ),
-                      ]),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(statusText, style: const TextStyle(color: Colors.white70, fontSize: 13)),
-                ]),
-              ),
-            ),
-            actions: auctionFinished
-                ? List.of([
-                    ElevatedButton(
-                      onPressed: () {
-                        if (highestBidder != null) {
-                          SoundFX.action();
-                          setState(() {
-                            tile.owner = highestBidder;
-                            money.setAll(highestBidder!, List.filled(1, money.elementAt(highestBidder!) - currentBid));
-                          });
-                          _addLog('Аукцион: ${_playerName(highestBidder!)} выиграл «${tile.name}» за $currentBid.');
-                        } else {
-                          _addLog('Аукцион по «${tile.name}» не состоялся — никто не сделал ставку.');
-                        }
-                        Navigator.pop(ctx);
-                      },
-                      style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade600, foregroundColor: Colors.white),
-                      child: const Text('Завершить аукцион'),
-                    ),
-                  ])
-                : List.of([
-                    TextButton(
-                      onPressed: playerPass,
-                      child: const Text('Пас', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
-                    ),
-                    ElevatedButton(
-                      onPressed: money.elementAt(0) >= (highestBidder == null ? currentBid : currentBid + 10)
-                          ? () => makePlayerBid(10)
-                          : null,
-                      style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade700, foregroundColor: Colors.white),
-                      child: Text(highestBidder == null ? 'Ставка $currentBid' : '+10 (${currentBid + 10})'),
-                    ),
-                  ]),
-          );
-        },
-      ),
-    );
-  }
-
-void _botManageProperties() {
-while (money.elementAt(1) < 0) {
-final withHouses = board.where((t) => t.owner == 1 && _canSellHouseEvenly(1, t)).toList();
+Future _handleTile(int p, BoardTile tile) async {
+if (tile.type == TileType.property) {
+if (tile.owner == null) {
+bool bought = false;
+int reserve = difficulty == BotDifficulty.easy ? 320 : 160;
+if (!isBot[p] && money[p] >= tile.price) {
+bool buy = await _askBuyDialog(p, tile);
+if (buy) {
+await SoundFX.action();
+setState(() {
+money[p] -= tile.price;
+tile.owner = p;
+});
+_addLog('${_playerName(p)} покупает «${tile.name}» за ${tile.price}.');
+if (_hasMonopoly(p, tile.groupId)) {
+_addLog('Монополия! ${_playerName(p)} собирает всю цветовую группу!');
+}
+bought = true;
+}
+} else if (isBot[p] && money[p] >= tile.price + reserve) {
+await SoundFX.action();
+setState(() {
+money[p] -= tile.price;
+tile.owner = p;
+});
+_addLog('${_playerName(p)} купил «${tile.name}» за ${tile.price}.');
+bought = true;
+}
+int startBid = (tile.price * 0.5).round();
+int botReserve = difficulty == BotDifficulty.easy ? 180 : 120;
+bool anyoneCanBid = false;
+for (int i = 0; i < playerCount; i++) {
+if (isBankrupt[i]) continue;
+int minNeeded = isBot[i] ? startBid + botReserve : startBid;
+if (money[i] >= minNeeded) {
+anyoneCanBid = true;
+break;
+}
+}
+if (!bought && anyoneCanBid) {
+_addLog('Отказ от покупки «${tile.name}» — начинается аукцион!');
+await _runAuctionDialog(tile, p);
+} else if (!bought) {
+_addLog('У игроков недостаточно средств для аукциона за «${tile.name}».');
+}
+} else if (tile.owner != p) {
+if (tile.isMortgaged) {
+_addLog('Улица «${tile.name}» заложена — аренда не взимается.');
+} else {
+await SoundFX.alert();
+int owner = tile.owner!;
+int rent = _calculateRent(tile);
+setState(() {
+money[p] -= rent;
+money[owner] += rent;
+});
+_addLog('${_playerName(p)} платит аренду $rent игроку ${_playerName(owner)}.');
+}
+}
+} else if (tile.type == TileType.tax) {
+await SoundFX.alert();
+setState(() {
+money[p] -= tile.price;
+freeParkingPot += tile.price;
+});
+_addLog('${_playerName(p)} платит налог ${tile.price} (фонд Парковки: $freeParkingPot).');
+} else if (tile.type == TileType.parking) {
+if (freeParkingPot > 0) {
+await SoundFX.action();
+int won = freeParkingPot;
+setState(() {
+money[p] += won;
+freeParkingPot = 0;
+});
+_addLog('Джекпот! ${_playerName(p)} забирает призовой фонд Парковки: +$won!');
+} else {
+_addLog('${_playerName(p)} отдыхает на Парковке (фонд пока пуст).');
+}
+} else if (tile.type == TileType.chance) {
+await _triggerChanceCard(p);
+} else if (tile.type == TileType.goToJail) {
+await SoundFX.alert();
+setState(() {
+positions[p] = 10;
+inJail[p] = true;
+});
+_addLog('${_playerName(p)} отправляется в тюрьму!');
+}
+if (isBot[p]) {
+_botManageProperties(p);
+}
+if (_totalNetWorth(p) < 0) {
+await SoundFX.alert();
+setState(() {
+isBankrupt[p] = true;
+for (var t in board.where((t) => t.owner == p)) {
+t.owner = null;
+t.houses = 0;
+t.isMortgaged = false;
+}
+});
+_addLog('БАНКРОТСТВО! ${_playerName(p)} выбывает из игры, улицы возвращены в банк.');
+final alive = [for (int i = 0; i < playerCount; i++) if (!isBankrupt[i]) i];
+if (alive.length <= 1) {
+_showGameOverDialog(alive.isNotEmpty ? alive.first : 0);
+return;
+}
+} else if (!isBot[p] && money[p] < 0) {
+setState(() => isAnimating = false);
+_addLog('${_playerName(p)}: недостаточно средств! Откройте «Мои улицы», чтобы продать или заложить имущество.');
+return;
+}
+_endTurn();
+}
+Future _triggerChanceCard(int p) async {
+int cardIdx = _rng.nextInt(10);
+String title = 'Карточка «ШАНС»';
+String description = '';
+bool isPositive = true;
+int? moveToIndex;
+bool passStartBonus = false;
+switch (cardIdx) {
+case 0:
+description = 'Отправляйтесь на поле «СТАРТ» и получите +200!';
+moveToIndex = 0;
+passStartBonus = true;
+break;
+case 1:
+description = 'Поездка на «Арбат»! Если улица свободна — можете её купить, если занята — заплатите аренду.';
+moveToIndex = 39;
+passStartBonus = true;
+break;
+case 2:
+description = 'Отправляйтесь на «Тверскую ул.». Если пройдёте через «СТАРТ», получите +200.';
+moveToIndex = 21;
+passStartBonus = true;
+break;
+case 3:
+description = 'Дорожные работы: вернитесь на 3 клетки назад!';
+moveToIndex = (positions[p] - 3 + 40) % 40;
+passStartBonus = false;
+isPositive = false;
+break;
+case 4:
+int housesCount = 0;
+int hotelsCount = 0;
+for (var t in board.where((t) => t.owner == p)) {
+if (t.houses == 5) {
+hotelsCount++;
+} else {
+housesCount += t.houses;
+}
+}
+int repairCost = housesCount * 25 + hotelsCount * 100;
+if (repairCost > 0) {
+description = 'Капитальный ремонт недвижимости: заплатите по 25 за каждый дом ($housesCount шт.) и по 100 за отель ($hotelsCount шт.). Итого: -$repairCost.';
+setState(() {
+money[p] -= repairCost;
+freeParkingPot += repairCost;
+});
+isPositive = false;
+} else {
+description = 'Капитальный ремонт недвижимости: у вас нет домов и отелей, платить ничего не нужно!';
+}
+break;
+case 5:
+description = 'Банк выплачивает вам дивиденды по акциям: +150.';
+setState(() => money[p] += 150);
+break;
+case 6:
+description = 'Вы выиграли городской конкурс благоустройства! Получите приз +100.';
+setState(() => money[p] += 100);
+break;
+case 7:
+description = 'Штраф за нарушение правил парковки: заплатите -75.';
+setState(() {
+money[p] -= 75;
+freeParkingPot += 75;
+});
+isPositive = false;
+break;
+case 8:
+description = 'Оплата медицинских услуг: заплатите -100.';
+setState(() {
+money[p] -= 100;
+freeParkingPot += 100;
+});
+isPositive = false;
+break;
+case 9:
+description = 'Арест за финансовые махинации! Вы отправляетесь прямо в Тюрьму без прохождения Старта.';
+isPositive = false;
+break;
+}
+if (isPositive) {
+await SoundFX.action();
+} else {
+await SoundFX.alert();
+}
+_addLog('Шанс (${_playerName(p)}): $description');
+await showDialog(
+context: context,
+barrierDismissible: false,
+builder: (ctx) => AlertDialog(
+backgroundColor: Colors.blueGrey.shade900,
+title: Row(
+children: [
+const Icon(Icons.help_outline_rounded, color: Colors.orangeAccent, size: 28),
+const SizedBox(width: 10),
+Text(title, style: const TextStyle(color: Colors.orangeAccent, fontSize: 18)),
+],
+),
+content: Text(
+'Игрок: ${_playerName(p)}\n\n$description',
+style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.3),
+),
+actions: [
+ElevatedButton(
+onPressed: () => Navigator.pop(ctx),
+style: ElevatedButton.styleFrom(backgroundColor: Colors.orange.shade800, foregroundColor: Colors.white),
+child: const Text('Принять'),
+),
+],
+),
+);
+if (cardIdx == 9) {
+setState(() {
+positions[p] = 10;
+inJail[p] = true;
+});
+return;
+}
+if (moveToIndex != null) {
+int oldPos = positions[p];
+setState(() {
+if (passStartBonus && moveToIndex! <= oldPos && moveToIndex != oldPos) {
+money[p] += 200;
+_addLog('${_playerName(p)} получает +200 за прохождение Старта!');
+}
+positions[p] = moveToIndex!;
+});
+if (moveToIndex != 0) {
+await _handleTile(p, board[moveToIndex]);
+}
+}
+}
+Future _runAuctionDialog(BoardTile tile, int starterPlayer) async {
+int currentBid = (tile.price * 0.5).round();
+int? highestBidder;
+List passed = List.generate(playerCount, (i) => isBankrupt[i]);
+int botReserve = difficulty == BotDifficulty.easy ? 180 : 120;
+double botMultiplier = difficulty == BotDifficulty.easy ? 0.8 : 0.95;
+int getBotMaxBid(int bIdx) {
+int maxB = (tile.price * botMultiplier).round();
+if (_wouldCompleteMonopoly(bIdx, tile, null)) {
+maxB = (tile.price * 1.25).round();
+}
+if (maxB > money[bIdx] - botReserve) {
+maxB = money[bIdx] - botReserve;
+}
+return maxB;
+}
+int bidder = starterPlayer;
+String statusText = 'Стартовая цена аукциона: $currentBid.';
+int? findNextActive(int fromIdx) {
+for (int step = 1; step <= playerCount; step++) {
+int cand = (fromIdx + step) % playerCount;
+if (passed[cand]) continue;
+if (highestBidder == cand && passed.where((x) => !x).length == 1) {
+return null;
+}
+return cand;
+}
+return null;
+}
+void advanceBotsIfNeeded() {
+int guard = 0;
+while (guard < 40) {
+guard++;
+int activeCount = passed.where((x) => !x).length;
+if (activeCount == 0) return;
+if (activeCount == 1 && highestBidder != null && !passed[highestBidder!]) {
+return;
+}
+if (passed[bidder]) {
+int? nxt = findNextActive(bidder);
+if (nxt == null) return;
+bidder = nxt;
+continue;
+}
+if (!isBot[bidder]) {
+return;
+}
+int needed = highestBidder == null ? currentBid : currentBid + 10;
+if (needed <= getBotMaxBid(bidder) && money[bidder] >= needed) {
+currentBid = needed;
+highestBidder = bidder;
+statusText = '${_playerName(bidder)} делает ставку $currentBid.';
+} else {
+passed[bidder] = true;
+statusText = '${_playerName(bidder)} пасует.';
+}
+int? nxt = findNextActive(bidder);
+if (nxt == null) return;
+bidder = nxt;
+}
+}
+advanceBotsIfNeeded();
+bool isAuctionDone() {
+int activeCount = passed.where((x) => !x).length;
+if (activeCount == 0) return true;
+if (activeCount == 1 && highestBidder != null && !passed[highestBidder!]) return true;
+return false;
+}
+await showDialog(
+context: context,
+barrierDismissible: false,
+builder: (ctx) => StatefulBuilder(
+builder: (context, setDialogState) {
+bool done = isAuctionDone();
+int minRequiredBid = highestBidder == null ? currentBid : currentBid + 10;
+void humanBid() {
+if (money[bidder] < minRequiredBid) return;
+SoundFX.step();
+currentBid = minRequiredBid;
+highestBidder = bidder;
+statusText = '${_playerName(bidder)} ставит $currentBid.';
+int? nxt = findNextActive(bidder);
+if (nxt != null) {
+bidder = nxt;
+advanceBotsIfNeeded();
+}
+setDialogState(() {});
+}
+void humanPass() {
+SoundFX.alert();
+passed[bidder] = true;
+statusText = '${_playerName(bidder)} пасует.';
+int? nxt = findNextActive(bidder);
+if (nxt != null) {
+bidder = nxt;
+advanceBotsIfNeeded();
+}
+setDialogState(() {});
+}
+return AlertDialog(
+backgroundColor: Colors.blueGrey.shade900,
+title: Row(
+children: [
+const Icon(Icons.gavel_rounded, color: Colors.amberAccent),
+const SizedBox(width: 10),
+Expanded(
+child: Text('Аукцион: ${tile.name}', style: const TextStyle(color: Colors.white, fontSize: 18)),
+),
+],
+),
+content: SizedBox(
+width: 440,
+child: Column(
+mainAxisSize: MainAxisSize.min,
+crossAxisAlignment: CrossAxisAlignment.stretch,
+children: [
+Text('Номинал: ${tile.price} | Базовая аренда: ${tile.baseRent}', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+const SizedBox(height: 12),
+Container(
+padding: const EdgeInsets.all(12),
+decoration: BoxDecoration(
+color: Colors.blueGrey.shade800,
+borderRadius: BorderRadius.circular(10),
+border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.5)),
+),
+child: Column(
+children: [
+Text(
+highestBidder == null ? 'Стартовая цена: $currentBid' : 'Текущая ставка: $currentBid',
+style: const TextStyle(color: Colors.amberAccent, fontSize: 20, fontWeight: FontWeight.bold),
+),
+const SizedBox(height: 4),
+Text(
+highestBidder == null
+? 'Ставок пока нет'
+: 'Лидирует: ${_playerName(highestBidder!)}',
+style: const TextStyle(color: Colors.white, fontSize: 14),
+),
+if (!done) ...[
+const SizedBox(height: 6),
+Text(
+'Сейчас решает: ${_playerName(bidder)} (баланс: ${money[bidder]})',
+style: TextStyle(color: _colorOf(bidder), fontWeight: FontWeight.bold, fontSize: 13),
+),
+],
+],
+),
+),
+const SizedBox(height: 12),
+Text(statusText, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+],
+),
+),
+actions: done
+? [
+ElevatedButton(
+onPressed: () {
+if (highestBidder != null) {
+SoundFX.action();
+setState(() {
+tile.owner = highestBidder;
+money[highestBidder!] -= currentBid;
+});
+_addLog('Аукцион: ${_playerName(highestBidder!)} выиграл «${tile.name}» за $currentBid.');
+} else {
+_addLog('Аукцион по «${tile.name}» не состоялся — все спасовали.');
+}
+Navigator.pop(ctx);
+},
+style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade600, foregroundColor: Colors.white),
+child: const Text('Завершить аукцион'),
+),
+]
+: [
+TextButton(
+onPressed: humanPass,
+child: const Text('Пас', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+),
+ElevatedButton(
+onPressed: money[bidder] >= minRequiredBid ? humanBid : null,
+style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade700, foregroundColor: Colors.white),
+child: Text(highestBidder == null ? 'Ставка $currentBid' : '+10 ($minRequiredBid)'),
+),
+],
+);
+},
+),
+);
+}
+void _botManageProperties(int botIdx) {
+while (money[botIdx] < 0) {
+final withHouses = board.where((t) => t.owner == botIdx && _canSellHouseEvenly(botIdx, t)).toList();
 if (withHouses.isNotEmpty) {
 final t = withHouses.first;
 setState(() {
 t.houses--;
-money.setAll(1, List.filled(1, money.elementAt(1) + (t.houseCost ~/ 2)));
+money[botIdx] += (t.houseCost ~/ 2);
 });
-_addLog('Компьютер продал филиал на «${t.name}».');
+_addLog('${_playerName(botIdx)} продал филиал на «${t.name}».');
 continue;
 }
-final unmortgaged = board.where((t) => t.owner == 1 && !t.isMortgaged && !board.any((g) => g.groupId == t.groupId && g.houses > 0)).toList();
+final unmortgaged = board
+.where((t) =>
+t.owner == botIdx &&
+!t.isMortgaged &&
+!board.any((g) => g.groupId == t.groupId && g.houses > 0))
+.toList();
 if (unmortgaged.isNotEmpty) {
 final t = unmortgaged.first;
 setState(() {
 t.isMortgaged = true;
-money.setAll(1, List.filled(1, money.elementAt(1) + (t.price ~/ 2)));
+money[botIdx] += (t.price ~/ 2);
 });
-_addLog('Компьютер заложил «${t.name}».');
+_addLog('${_playerName(botIdx)} заложил «${t.name}».');
 continue;
 }
 break;
 }
-for (var t in board.where((t) => t.owner == 1 && t.canBuildHouses && !t.isMortgaged && t.houses < 5)) {
-if (_hasMonopoly(1, t.groupId) && _canBuildEvenly(1, t) && money.elementAt(1) >= t.houseCost + 250) {
+for (var t in board.where((t) => t.owner == botIdx && t.canBuildHouses && !t.isMortgaged && t.houses < 5)) {
+if (_hasMonopoly(botIdx, t.groupId) && _canBuildEvenly(botIdx, t) && money[botIdx] >= t.houseCost + 250) {
 SoundFX.action();
 setState(() {
 t.houses++;
-money.setAll(1, List.filled(1, money.elementAt(1) - t.houseCost));
+money[botIdx] -= t.houseCost;
 });
-_addLog('Компьютер построил ${t.houses == 5 ? "ОТЕЛЬ" : "дом"} на «${t.name}»!');
+_addLog('${_playerName(botIdx)} построил ${t.houses == 5 ? "ОТЕЛЬ" : "дом"} на «${t.name}»!');
 break;
 }
 }
 }
 void _endTurn() {
+int next = currentPlayer;
+for (int i = 1; i <= playerCount; i++) {
+int cand = (currentPlayer + i) % playerCount;
+if (!isBankrupt[cand]) {
+next = cand;
+break;
+}
+}
 setState(() {
 isAnimating = false;
-currentPlayer = 1 - currentPlayer;
+currentPlayer = next;
 _saveGame();
 });
-if (currentPlayer == 1) {
+if (isBot[currentPlayer] && !isBankrupt[currentPlayer]) {
 Future.delayed(const Duration(milliseconds: 700), _takeTurn);
 }
 }
-Future _askBuyDialog(BoardTile tile) async {
+Future _askBuyDialog(int p, BoardTile tile) async {
 return await showDialog(
 context: context,
 barrierDismissible: false,
 builder: (ctx) => AlertDialog(
-title: Text('Купить ${tile.name}?'),
+title: Text('${_playerName(p)}: купить ${tile.name}?'),
 content: Text(
 'Цена: ${tile.price}\nБазовая аренда: ${tile.baseRent}\n'
 '${tile.canBuildHouses ? "Цена дома: ${tile.houseCost}\n" : ""}'
-'Ваш баланс: ${money.elementAt(0)}\n\n'
+'Ваш баланс: ${money[p]}\n\n'
 '(При нажатии «Пропустить» улица уйдёт на аукцион)',
 ),
-actions: List.of([
+actions: [
 TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Пропустить (Аукцион)')),
 ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Купить')),
-]),
+],
 ),
 ) ??
 false;
@@ -865,17 +1195,17 @@ false;
 void _showTileInfo(BoardTile tile) {
 if (tile.type != TileType.property) return;
 SoundFX.step();
-String ownerText = tile.owner == null ? 'Свободна' : (tile.owner == 0 ? 'Вы' : 'Компьютер');
+String ownerText = tile.owner == null ? 'Свободна' : _playerName(tile.owner!);
 int currentRent = tile.owner == null ? tile.baseRent : _calculateRent(tile);
 showDialog(
 context: context,
 builder: (ctx) => AlertDialog(
 title: Row(
-children: List.of([
+children: [
 Container(width: 18, height: 18, color: tile.color),
 const SizedBox(width: 10),
 Expanded(child: Text(tile.name)),
-]),
+],
 ),
 content: Text(
 'Цена покупки: ${tile.price}\n'
@@ -884,17 +1214,23 @@ content: Text(
 'Статус: ${tile.isMortgaged ? "Заложена" : "Активна"}\n'
 'Владелец: $ownerText',
 ),
-actions: List.of([
+actions: [
 TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Закрыть')),
-]),
+],
 ),
 );
 }
-void _openTradeDialog() {
-final myAvailable = board.where((t) => t.owner == 0 && t.houses == 0).toList();
-final botAvailable = board.where((t) => t.owner == 1 && t.houses == 0).toList();
+void _openTradeDialog(int initiator) {
+final partners = [
+for (int i = 0; i < playerCount; i++)
+if (i != initiator && !isBankrupt[i] && _countProperties(i) > 0) i
+];
+if (partners.isEmpty) return;
+int partner = partners.first;
+final myAvailable = board.where((t) => t.owner == initiator && t.houses == 0).toList();
+List partnerAvailable = board.where((t) => t.owner == partner && t.houses == 0).toList();
 BoardTile? selectedMyTile = myAvailable.isNotEmpty ? myAvailable.first : null;
-BoardTile? selectedBotTile = botAvailable.isNotEmpty ? botAvailable.first : null;
+BoardTile? selectedPartnerTile = partnerAvailable.isNotEmpty ? partnerAvailable.first : null;
 int cashOffer = 0;
 String statusMessage = 'Выберите улицы для обмена и размер доплаты.';
 showDialog(
@@ -904,28 +1240,58 @@ builder: (context, setDialogState) {
 int myOfferValue =
 (selectedMyTile != null ? (selectedMyTile!.isMortgaged ? selectedMyTile!.price ~/ 2 : selectedMyTile!.price) : 0) +
 cashOffer;
-int botWantedValue = selectedBotTile != null
-? (selectedBotTile!.isMortgaged ? selectedBotTile!.price ~/ 2 : selectedBotTile!.price)
+int wantedValue = selectedPartnerTile != null
+? (selectedPartnerTile!.isMortgaged ? selectedPartnerTile!.price ~/ 2 : selectedPartnerTile!.price)
 : 0;
-if (selectedBotTile != null && _wouldCompleteMonopoly(0, selectedBotTile!, selectedMyTile)) {
-botWantedValue = (botWantedValue * 1.45).round();
+if (selectedPartnerTile != null && _wouldCompleteMonopoly(initiator, selectedPartnerTile!, selectedMyTile)) {
+wantedValue = (wantedValue * 1.45).round();
 }
-if (selectedMyTile != null && _wouldCompleteMonopoly(1, selectedMyTile!, selectedBotTile)) {
+if (selectedMyTile != null && _wouldCompleteMonopoly(partner, selectedMyTile!, selectedPartnerTile)) {
 myOfferValue = (myOfferValue * 1.35).round();
 }
-if (selectedBotTile != null && _hasMonopoly(1, selectedBotTile!.groupId)) {
-botWantedValue = (botWantedValue * 2.5).round();
+if (selectedPartnerTile != null && _hasMonopoly(partner, selectedPartnerTile!.groupId)) {
+wantedValue = (wantedValue * 2.5).round();
 }
 return AlertDialog(
 backgroundColor: Colors.blueGrey.shade900,
-title: const Text('Сделка с компьютером', style: TextStyle(color: Colors.white, fontSize: 18)),
+title: Text('Сделка (${_playerName(initiator)})', style: const TextStyle(color: Colors.white, fontSize: 18)),
 content: SizedBox(
 width: 500,
 child: Column(
 mainAxisSize: MainAxisSize.min,
 crossAxisAlignment: CrossAxisAlignment.stretch,
-children: List.of([
-const Text('Вы отдаёте улицу:', style: TextStyle(color: playerColor, fontWeight: FontWeight.bold, fontSize: 13)),
+children: [
+if (partners.length > 1) ...[
+const Text('С кем заключаем сделку:', style: TextStyle(color: Colors.white70, fontSize: 13)),
+const SizedBox(height: 6),
+DropdownButtonFormField(
+initialValue: partner,
+dropdownColor: Colors.blueGrey.shade800,
+style: const TextStyle(color: Colors.white),
+decoration: InputDecoration(
+filled: true,
+fillColor: Colors.blueGrey.shade800,
+border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+),
+items: partners
+.map((pIdx) => DropdownMenuItem(
+value: pIdx,
+child: Text('${_playerName(pIdx)} (${isBot[pIdx] ? "Бот" : "Игрок"}, баланс: ${money[pIdx]})'),
+))
+.toList(),
+onChanged: (val) {
+if (val == null) return;
+setDialogState(() {
+partner = val;
+partnerAvailable = board.where((t) => t.owner == partner && t.houses == 0).toList();
+selectedPartnerTile = partnerAvailable.isNotEmpty ? partnerAvailable.first : null;
+});
+},
+),
+const SizedBox(height: 12),
+],
+Text('Вы отдаёте улицу:', style: TextStyle(color: _colorOf(initiator), fontWeight: FontWeight.bold, fontSize: 13)),
 const SizedBox(height: 6),
 DropdownButtonFormField<BoardTile?>(
 initialValue: selectedMyTile,
@@ -937,7 +1303,7 @@ fillColor: Colors.blueGrey.shade800,
 border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
 ),
-items: List.of([
+items: [
 const DropdownMenuItem<BoardTile?>(value: null, child: Text('— Без улицы (только деньги) —')),
 ...myAvailable.map(
 (t) => DropdownMenuItem<BoardTile?>(
@@ -945,17 +1311,17 @@ value: t,
 child: Text('${t.name} (Цена: ${t.price}${t.isMortgaged ? ", залог" : ""})'),
 ),
 ),
-]),
+],
 onChanged: (val) => setDialogState(() => selectedMyTile = val),
 ),
 const SizedBox(height: 14),
-const Text(
-'Вы хотите получить улицу компьютера:',
-style: TextStyle(color: botColor, fontWeight: FontWeight.bold, fontSize: 13),
+Text(
+'Вы хотите получить от ${_playerName(partner)}:',
+style: TextStyle(color: _colorOf(partner), fontWeight: FontWeight.bold, fontSize: 13),
 ),
 const SizedBox(height: 6),
 DropdownButtonFormField<BoardTile?>(
-initialValue: selectedBotTile,
+initialValue: selectedPartnerTile,
 dropdownColor: Colors.blueGrey.shade800,
 style: const TextStyle(color: Colors.white),
 decoration: InputDecoration(
@@ -964,27 +1330,27 @@ fillColor: Colors.blueGrey.shade800,
 border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
 ),
-items: List.of([
+items: [
 const DropdownMenuItem<BoardTile?>(value: null, child: Text('— Без улицы (продать свою за деньги) —')),
-...botAvailable.map(
+...partnerAvailable.map(
 (t) => DropdownMenuItem<BoardTile?>(
 value: t,
 child: Text('${t.name} (Цена: ${t.price}${t.isMortgaged ? ", залог" : ""})'),
 ),
 ),
-]),
-onChanged: (val) => setDialogState(() => selectedBotTile = val),
+],
+onChanged: (val) => setDialogState(() => selectedPartnerTile = val),
 ),
 const SizedBox(height: 16),
 Row(
 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-children: List.of([
+children: [
 Text(
-cashOffer >= 0 ? 'Ваша доплата: +$cashOffer' : 'Запрос денег от бота: ${cashOffer.abs()}',
+cashOffer >= 0 ? 'Ваша доплата: +$cashOffer' : 'Запрос денег: ${cashOffer.abs()}',
 style: const TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold, fontSize: 14),
 ),
 Row(
-children: List.of([
+children: [
 IconButton(
 onPressed: () => setDialogState(() => cashOffer -= 50),
 icon: const Icon(Icons.remove_circle_outline, color: Colors.white70),
@@ -993,9 +1359,9 @@ IconButton(
 onPressed: () => setDialogState(() => cashOffer += 50),
 icon: const Icon(Icons.add_circle_outline, color: Colors.white70),
 ),
-]),
+],
 ),
-]),
+],
 ),
 const SizedBox(height: 10),
 Container(
@@ -1006,81 +1372,81 @@ borderRadius: BorderRadius.circular(8),
 ),
 child: Text(statusMessage, style: const TextStyle(color: Colors.white70, fontSize: 13)),
 ),
-]),
+],
 ),
 ),
-actions: List.of([
+actions: [
 TextButton(
 onPressed: () => Navigator.pop(ctx),
 child: const Text('Отмена', style: TextStyle(color: Colors.white70)),
 ),
 ElevatedButton.icon(
-onPressed: (selectedMyTile == null && selectedBotTile == null)
+onPressed: (selectedMyTile == null && selectedPartnerTile == null)
 ? null
 : () {
-if (cashOffer > money.elementAt(0)) {
+if (cashOffer > money[initiator]) {
 SoundFX.alert();
 setDialogState(() => statusMessage = 'У вас недостаточно денег для такой доплаты.');
 return;
 }
-if (cashOffer < 0 && cashOffer.abs() > money.elementAt(1)) {
+if (cashOffer < 0 && cashOffer.abs() > money[partner]) {
 SoundFX.alert();
-setDialogState(() => statusMessage = 'У компьютера нет столько наличных (у него ${money.elementAt(1)}).');
+setDialogState(() => statusMessage = 'У ${_playerName(partner)} нет столько наличных (${money[partner]}).');
 return;
 }
-if (myOfferValue >= botWantedValue) {
+if (!isBot[partner] || myOfferValue >= wantedValue) {
 SoundFX.action();
 setState(() {
-if (selectedMyTile != null) selectedMyTile!.owner = 1;
-if (selectedBotTile != null) selectedBotTile!.owner = 0;
-money.setAll(0, List.filled(1, money.elementAt(0) - cashOffer));
-money.setAll(1, List.filled(1, money.elementAt(1) + cashOffer));
+if (selectedMyTile != null) selectedMyTile!.owner = partner;
+if (selectedPartnerTile != null) selectedPartnerTile!.owner = initiator;
+money[initiator] -= cashOffer;
+money[partner] += cashOffer;
 });
 _addLog(
-'Сделка заключена! Обмен: ${selectedMyTile?.name ?? "деньги"} ↔ ${selectedBotTile?.name ?? "деньги"}.',
+'Сделка (${_playerName(initiator)} ↔ ${_playerName(partner)}): ${selectedMyTile?.name ?? "деньги"} ↔ ${selectedPartnerTile?.name ?? "деньги"}.',
 );
 Navigator.pop(ctx);
 } else {
 SoundFX.alert();
-int diff = botWantedValue - myOfferValue;
+int diff = wantedValue - myOfferValue;
 setDialogState(() {
 statusMessage =
-'Компьютер отклонил сделку: предложение невыгодно (увеличьте доплату примерно на $diff).';
+'${_playerName(partner)} отклонил сделку: предложение невыгодно (увеличьте доплату примерно на $diff).';
 });
 }
 },
 icon: const Icon(Icons.handshake),
-label: const Text('Предложить сделку'),
+label: Text(isBot[partner] ? 'Предложить боту' : 'Подтвердить обмен'),
 style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade600, foregroundColor: Colors.white),
 ),
-]),
+],
 );
 },
 ),
 );
 }
-void _openMyPropertiesSheet() {
+void _openMyPropertiesSheet(int ownerIdx) {
 SoundFX.step();
 showDialog(
 context: context,
 builder: (ctx) => StatefulBuilder(
 builder: (context, setDialogState) {
-final myProps = board.where((t) => t.owner == 0).toList();
+final myProps = board.where((t) => t.owner == ownerIdx).toList();
 return AlertDialog(
 backgroundColor: Colors.blueGrey.shade900,
 title: Row(
 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-children: List.of([
-const Text('Мои улицы и филиалы', style: TextStyle(color: Colors.white, fontSize: 18)),
+children: [
+Text('Улицы: ${_playerName(ownerIdx)}', style: const TextStyle(color: Colors.white, fontSize: 18)),
 Text(
-'Баланс: ${money.elementAt(0)}',
+'Баланс: ${money[ownerIdx]}',
 style: TextStyle(
-color: money.elementAt(0) < 0 ? Colors.redAccent : playerColor,
+color: money[ownerIdx] < 0 ? Colors.redAccent : _colorOf(ownerIdx),
 fontWeight: FontWeight.bold,
 fontSize: 16,
 ),
 ),
-]),
+],
 ),
 content: SizedBox(
 width: 560,
@@ -1090,21 +1456,20 @@ child: myProps.isEmpty
 : ListView.builder(
 itemCount: myProps.length,
 itemBuilder: (context, idx) {
-final tile = myProps.elementAt(idx);
-
-                      final hasMono = _hasMonopoly(0, tile.groupId);
-                      final canBuild = tile.canBuildHouses &&
-                          hasMono &&
-                          _canBuildEvenly(0, tile) &&
-                          money.elementAt(0) >= tile.houseCost;
-                      final canSellHouse = tile.canBuildHouses && _canSellHouseEvenly(0, tile);
-                      final groupHasHouses = tile.groupId.isNotEmpty &&
-                          board.any((t) => t.groupId == tile.groupId && t.houses > 0);
-                      final canMortgage = !tile.isMortgaged && !groupHasHouses;
-                      final redeemCost = (tile.price * 0.55).round();
-                      final canRedeem = tile.isMortgaged && money.elementAt(0) >= redeemCost;
-                      final sellPrice = (tile.price * 0.5).round();
-                      final canSellTile = !tile.isMortgaged && tile.houses == 0 && !groupHasHouses;
+final tile = myProps[idx];
+final hasMono = _hasMonopoly(ownerIdx, tile.groupId);
+final canBuild = tile.canBuildHouses &&
+hasMono &&
+_canBuildEvenly(ownerIdx, tile) &&
+money[ownerIdx] >= tile.houseCost;
+final canSellHouse = tile.canBuildHouses && _canSellHouseEvenly(ownerIdx, tile);
+final groupHasHouses = tile.groupId.isNotEmpty &&
+board.any((t) => t.groupId == tile.groupId && t.houses > 0);
+final canMortgage = !tile.isMortgaged && !groupHasHouses;
+final redeemCost = (tile.price * 0.55).round();
+final canRedeem = tile.isMortgaged && money[ownerIdx] >= redeemCost;
+final sellPrice = (tile.price * 0.5).round();
+final canSellTile = !tile.isMortgaged && tile.houses == 0 && !groupHasHouses;
 return Card(
 color: Colors.blueGrey.shade800,
 margin: const EdgeInsets.symmetric(vertical: 5),
@@ -1112,9 +1477,9 @@ child: Padding(
 padding: const EdgeInsets.all(10),
 child: Column(
 crossAxisAlignment: CrossAxisAlignment.start,
-children: List.of([
+children: [
 Row(
-children: List.of([
+children: [
 Container(
 width: 16,
 height: 16,
@@ -1123,7 +1488,7 @@ decoration: BoxDecoration(color: tile.color, borderRadius: BorderRadius.circular
 const SizedBox(width: 8),
 Expanded(
 child: Text(
-'${tile.name} ${tile.isMortgaged ? "[ЗАЛОЖЕНА]" : ""}',
+'tile.name {tile.isMortgaged ? "[ЗАЛОЖЕНА]" : ""}',
 style: TextStyle(
 color: tile.isMortgaged ? Colors.orangeAccent : Colors.white,
 fontWeight: FontWeight.bold,
@@ -1135,17 +1500,17 @@ Text(
 'Аренда: ${_calculateRent(tile)}',
 style: const TextStyle(color: Colors.white70, fontSize: 13),
 ),
-]),
+],
 ),
 const SizedBox(height: 6),
 Row(
 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-children: List.of([
+children: [
 Expanded(
 child: Text(
 tile.canBuildHouses
 ? (hasMono
-? 'Монополия! Филиалов: ${tile.houses == 5 ? "Отель" : "${tile.houses}/4"}'
+? 'Монополия! Филиалов: tile.houses == 5 ? "Отель" : "{tile.houses}/4"}'
 : 'Соберите весь цвет для домов')
 : 'Спец. объект',
 style: TextStyle(
@@ -1157,7 +1522,7 @@ fontSize: 12,
 Wrap(
 spacing: 6,
 runSpacing: 4,
-children: List.of([
+children: [
 if (tile.canBuildHouses && hasMono && !tile.isMortgaged && tile.houses < 5)
 ElevatedButton(
 onPressed: canBuild
@@ -1165,11 +1530,11 @@ onPressed: canBuild
 SoundFX.action();
 setState(() {
 tile.houses++;
-money.setAll(0, List.filled(1, money.elementAt(0) - tile.houseCost));
+money[ownerIdx] -= tile.houseCost;
 });
 setDialogState(() {});
 _addLog(
-'Вы построили ${tile.houses == 5 ? "ОТЕЛЬ" : "дом"} на «${tile.name}».');
+'${_playerName(ownerIdx)} построил tile.houses == 5 ? "ОТЕЛЬ" : "дом" на «{tile.name}».');
 }
 : null,
 style: ElevatedButton.styleFrom(
@@ -1178,7 +1543,7 @@ foregroundColor: Colors.white,
 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
 ),
 child: Text(
-tile.houses == 4 ? 'Отель (-${tile.houseCost})' : '+Дом (-${tile.houseCost})',
+tile.houses == 4 ? 'Отель (-tile.houseCost)' : '+Дом (-{tile.houseCost})',
 style: const TextStyle(fontSize: 12),
 ),
 ),
@@ -1188,10 +1553,10 @@ onPressed: () {
 SoundFX.step();
 setState(() {
 tile.houses--;
-money.setAll(0, List.filled(1, money.elementAt(0) + (tile.houseCost ~/ 2)));
+money[ownerIdx] += (tile.houseCost ~/ 2);
 });
 setDialogState(() {});
-_addLog('Вы продали филиал на «${tile.name}» (+${tile.houseCost ~/ 2}).');
+_addLog('${_playerName(ownerIdx)} продал филиал на «tile.name» (+{tile.houseCost ~/ 2}).');
 },
 style: OutlinedButton.styleFrom(
 foregroundColor: Colors.amberAccent,
@@ -1205,10 +1570,10 @@ onPressed: () {
 SoundFX.step();
 setState(() {
 tile.isMortgaged = true;
-money.setAll(0, List.filled(1, money.elementAt(0) + (tile.price ~/ 2)));
+money[ownerIdx] += (tile.price ~/ 2);
 });
 setDialogState(() {});
-_addLog('Вы заложили «${tile.name}» (+${tile.price ~/ 2}).');
+_addLog('${_playerName(ownerIdx)} заложил «tile.name» (+{tile.price ~/ 2}).');
 },
 style: OutlinedButton.styleFrom(
 foregroundColor: Colors.orangeAccent,
@@ -1223,10 +1588,10 @@ onPressed: canRedeem
 SoundFX.action();
 setState(() {
 tile.isMortgaged = false;
-money.setAll(0, List.filled(1, money.elementAt(0) - redeemCost));
+money[ownerIdx] -= redeemCost;
 });
 setDialogState(() {});
-_addLog('Вы выкупили «${tile.name}» за $redeemCost.');
+_addLog('${_playerName(ownerIdx)} выкупил «tile.name» за redeemCost.');
 }
 : null,
 style: ElevatedButton.styleFrom(
@@ -1243,11 +1608,11 @@ SoundFX.alert();
 setState(() {
 tile.owner = null;
 tile.isMortgaged = false;
-money.setAll(0, List.filled(1, money.elementAt(0) + sellPrice));
+money[ownerIdx] += sellPrice;
 });
 setDialogState(() {});
 _addLog(
-'Вы продали «${tile.name}» в банк за +$sellPrice. Улица снова свободна!');
+'${_playerName(ownerIdx)} продал «tile.name» в банк за +sellPrice. Улица свободна!');
 },
 style: OutlinedButton.styleFrom(
 foregroundColor: Colors.redAccent,
@@ -1256,58 +1621,53 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
 ),
 child: Text('Продать в банк (+$sellPrice)', style: const TextStyle(fontSize: 12)),
 ),
-]),
+],
 ),
-]),
+],
 ),
-]),
+],
 ),
 ),
 );
 },
 ),
 ),
-actions: List.of([
+actions: [
 ElevatedButton(
 onPressed: () {
 Navigator.pop(ctx);
-if (currentPlayer == 0 && money.elementAt(0) >= 0 && !isAnimating) {
+if (currentPlayer == ownerIdx && money[ownerIdx] >= 0 && !isAnimating) {
 setState(() {});
 }
 },
 child: const Text('Готово'),
 ),
-]),
+],
 );
 },
 ),
 );
 }
-void _showGameOverDialog() {
-String winner = _totalNetWorth(0) >= 0 ? 'Вы победили!' : 'Победил Компьютер!';
+void _showGameOverDialog(int winnerIdx) {
 showDialog(
 context: context,
 barrierDismissible: false,
 builder: (ctx) => AlertDialog(
-title: const Text('Игра окончена'),
-content: Text(winner),
-actions: List.of([
+backgroundColor: Colors.blueGrey.shade900,
+title: const Text('Игра окончена', style: TextStyle(color: Colors.white)),
+content: Text(
+'Победитель: ${_playerName(winnerIdx)}!',
+style: TextStyle(color: _colorOf(winnerIdx), fontSize: 18, fontWeight: FontWeight.bold),
+),
+actions: [
 ElevatedButton(
 onPressed: () {
 Navigator.pop(ctx);
-setState(() {
-positions = List.filled(2, 0);
-money = List.filled(2, 1500);
-inJail = List.filled(2, false);
-currentPlayer = 0;
-isAnimating = false;
-logs = List.of(['Новая игра начата! Ваш ход.']);
-_initBoard();
-});
+_confirmNewGameDialog(isInitial: true);
 },
-child: const Text('Сыграть еще'),
+child: const Text('Новая партия'),
 )
-]),
+],
 ),
 );
 }
@@ -1370,6 +1730,20 @@ borderRadius: BorderRadius.circular(1.5),
 ),
 );
 }
+Widget _buildTokensOnTile(int bIdx) {
+final present = [
+for (int i = 0; i < playerCount; i++)
+if (!isBankrupt[i] && positions[i] == bIdx) i
+];
+if (present.isEmpty) return const SizedBox.shrink();
+double size = present.length > 2 ? 15 : 20;
+return Wrap(
+alignment: WrapAlignment.center,
+spacing: 2,
+runSpacing: 2,
+children: present.map((i) => _buildPlayerToken(_colorOf(i), size: size)).toList(),
+);
+}
 Widget _buildBoardGrid() {
 return LayoutBuilder(
 builder: (context, constraints) {
@@ -1377,7 +1751,7 @@ final double cellWidth = constraints.maxWidth / 11;
 final double cellHeight = constraints.maxHeight / 11;
 final double cellAspectRatio = cellWidth / cellHeight;
 return Stack(
-children: List.of([
+children: [
 GridView.builder(
 physics: const NeverScrollableScrollPhysics(),
 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -1390,9 +1764,7 @@ int row = index ~/ 11;
 int col = index % 11;
 int? bIdx = _gridIndexToBoardIndex(row, col);
 if (bIdx == null) return const SizedBox.shrink();
-BoardTile tile = board.elementAt(bIdx);
-bool p0Here = positions.elementAt(0) == bIdx;
-bool p1Here = positions.elementAt(1) == bIdx;
+BoardTile tile = board[bIdx];
 return GestureDetector(
 onTap: () => _showTileInfo(tile),
 child: Container(
@@ -1401,9 +1773,7 @@ decoration: BoxDecoration(
 color: tile.isMortgaged ? Colors.grey.shade300 : Colors.white,
 borderRadius: BorderRadius.circular(4),
 border: Border.all(
-color: tile.owner == 0
-? playerColor
-: (tile.owner == 1 ? botColor : Colors.grey.shade500),
+color: tile.owner != null ? _colorOf(tile.owner!) : Colors.grey.shade500,
 width: tile.owner != null ? 4.0 : 2.0,
 ),
 ),
@@ -1412,7 +1782,7 @@ decoration: tile.owner != null
 ? BoxDecoration(border: Border.all(color: Colors.black, width: 1.2))
 : null,
 child: Column(
-children: List.of([
+children: [
 if (tile.type == TileType.property)
 Container(
 height: 14,
@@ -1446,23 +1816,23 @@ overflow: TextOverflow.ellipsis,
 ),
 ),
 ),
-                      if (tile.type == TileType.parking && freeParkingPot > 0)
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 2),
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: Colors.amber.shade700,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            '+$freeParkingPot',
-                            style: const TextStyle(
-                              fontSize: 8,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
+if (tile.type == TileType.parking && freeParkingPot > 0)
+Container(
+margin: const EdgeInsets.only(bottom: 2),
+padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+decoration: BoxDecoration(
+color: Colors.amber.shade700,
+borderRadius: BorderRadius.circular(4),
+),
+child: Text(
+'+$freeParkingPot',
+style: const TextStyle(
+fontSize: 8,
+fontWeight: FontWeight.bold,
+color: Colors.white,
+),
+),
+),
 if (tile.price > 0 && tile.type == TileType.property)
 Text(
 tile.owner == null ? '${tile.price}' : 'R:${_calculateRent(tile)}',
@@ -1472,17 +1842,9 @@ fontWeight: tile.owner != null ? FontWeight.bold : FontWeight.w600,
 color: Colors.black,
 ),
 ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: List.of([
-                          if (p0Here) _buildPlayerToken(playerColor),
-                          if (p0Here && p1Here) const SizedBox(width: 4),
-                          if (p1Here) _buildPlayerToken(botColor),
-                        ]),
-                      ),
-
+_buildTokensOnTile(bIdx),
 const SizedBox(height: 1),
-]),
+],
 ),
 ),
 ),
@@ -1496,7 +1858,7 @@ heightFactor: 9 / 11,
 child: Padding(
 padding: const EdgeInsets.all(8.0),
 child: Stack(
-children: List.of([
+children: [
 Center(
 child: IgnorePointer(
 child: Opacity(
@@ -1525,20 +1887,26 @@ letterSpacing: 5,
 ),
 ),
 _buildControlPanel(),
-]),
+],
 ),
 ),
 ),
 ),
-]),
+],
 );
 },
 );
 }
 Widget _buildControlPanel() {
-bool inDebt = currentPlayer == 0 && money.elementAt(0) < 0;
-bool canOpenProps = !isAnimating && _countProperties(0) > 0;
-bool canOpenTrade = !isAnimating && currentPlayer == 0 && _countProperties(0) > 0 && _countProperties(1) > 0;
+  bool humanTurn = !isBot[currentPlayer] && !isBankrupt[currentPlayer];
+  bool inDebt = humanTurn && money[currentPlayer] < 0;
+  bool jailedTurn = humanTurn && inJail[currentPlayer];
+  bool canOpenProps = !isAnimating && humanTurn && _countProperties(currentPlayer) > 0;
+  bool hasTradePartner = [
+for (int i = 0; i < playerCount; i++)
+if (i != currentPlayer && !isBankrupt[i] && _countProperties(i) > 0) i
+].isNotEmpty;
+bool canOpenTrade = !isAnimating && humanTurn && _countProperties(currentPlayer) > 0 && hasTradePartner;
 return Container(
 padding: const EdgeInsets.all(12),
 decoration: BoxDecoration(
@@ -1548,20 +1916,30 @@ border: Border.all(color: Colors.blueGrey.shade700, width: 1.5),
 ),
 child: Column(
 crossAxisAlignment: CrossAxisAlignment.stretch,
-children: List.of([
+children: [
 Row(
-children: List.of([
-Expanded(
-child: _playerBadge('Вы', money.elementAt(0), _countProperties(0), playerColor, currentPlayer == 0),
+children: [
+...List.generate(playerCount, (i) {
+return Expanded(
+child: Padding(
+padding: EdgeInsets.only(right: i == playerCount - 1 ? 0 : 6),
+child: _playerBadge(
+_playerName(i),
+money[i],
+_countProperties(i),
+_colorOf(i),
+currentPlayer == i && !isBankrupt[i],
+isBot: isBot[i],
+bankrupt: isBankrupt[i],
+jailed: inJail[i],
 ),
-const SizedBox(width: 8),
-Expanded(
-child: _playerBadge('Компьютер', money.elementAt(1), _countProperties(1), botColor, currentPlayer == 1),
 ),
+);
+}),
 const SizedBox(width: 4),
 Column(
 mainAxisSize: MainAxisSize.min,
-children: List.of([
+children: [
 IconButton(
 visualDensity: VisualDensity.compact,
 onPressed: () {
@@ -1577,33 +1955,44 @@ size: 22,
 ),
 IconButton(
 visualDensity: VisualDensity.compact,
-onPressed: !isAnimating ? _confirmNewGameDialog : null,
-tooltip: 'Новая игра / Сложность',
+onPressed: !isAnimating ? () => _confirmNewGameDialog() : null,
+tooltip: 'Новая игра / Игроки',
 icon: const Icon(Icons.refresh_rounded, color: Colors.white70, size: 22),
 ),
-]),
+],
 ),
-]),
+],
 ),
 const SizedBox(height: 10),
 Row(
-children: List.of([
+children: [
 _diceBox(dice1),
 const SizedBox(width: 10),
 _diceBox(dice2),
 const SizedBox(width: 12),
 Expanded(
 child: ElevatedButton.icon(
-onPressed: (currentPlayer == 0 && !isAnimating) ? _takeTurn : null,
-icon: Icon(inDebt ? Icons.warning_amber_rounded : Icons.casino, size: 22),
-label: Text(
-inDebt
-? 'ПОГАСИТЬ ДОЛГ'
-: (currentPlayer == 0 ? 'БРОСИТЬ КУБИКИ' : 'ХОД КОМПЬЮТЕРА...'),
-textAlign: TextAlign.center,
-),
-style: ElevatedButton.styleFrom(
-backgroundColor: inDebt ? Colors.orange.shade800 : Colors.teal.shade600,
+onPressed: (humanTurn && !isAnimating) ? _takeTurn : null,
+                  icon: Icon(
+                    inDebt
+                        ? Icons.warning_amber_rounded
+                        : (jailedTurn ? Icons.lock_clock : Icons.casino),
+                    size: 22,
+                  ),
+                  label: Text(
+                    inDebt
+                        ? 'ПОГАСИТЬ ДОЛГ'
+                        : (jailedTurn
+                            ? 'ПРОПУСТИТЬ ХОД (ТЮРЬМА)'
+                            : (humanTurn
+                                ? 'БРОСИТЬ (${_playerName(currentPlayer)})'
+                                : 'ХОД: ${_playerName(currentPlayer)}...')),
+                    textAlign: TextAlign.center,
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: inDebt
+                        ? Colors.orange.shade800
+                        : (jailedTurn ? Colors.red.shade700 : Colors.teal.shade600),
 foregroundColor: Colors.white,
 disabledBackgroundColor: Colors.blueGrey.shade700,
 disabledForegroundColor: Colors.white54,
@@ -1613,16 +2002,14 @@ textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
 ),
 ),
 ),
-]),
+],
 ),
 const SizedBox(height: 10),
 Row(
-children: List.of([
+children: [
 Expanded(
 child: OutlinedButton.icon(
-
-onPressed: canOpenProps ? _openMyPropertiesSheet : null,
-
+onPressed: canOpenProps ? () => _openMyPropertiesSheet(currentPlayer) : null,
 icon: const Icon(Icons.home_work_outlined, size: 18),
 label: const Text('Мои улицы'),
 style: OutlinedButton.styleFrom(
@@ -1641,7 +2028,7 @@ textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
 const SizedBox(width: 8),
 Expanded(
 child: OutlinedButton.icon(
-onPressed: canOpenTrade ? _openTradeDialog : null,
+onPressed: canOpenTrade ? () => _openTradeDialog(currentPlayer) : null,
 icon: const Icon(Icons.handshake_outlined, size: 18),
 label: const Text('Сделка'),
 style: OutlinedButton.styleFrom(
@@ -1657,7 +2044,7 @@ textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
 ),
 ),
 ),
-]),
+],
 ),
 const SizedBox(height: 8),
 const Text(
@@ -1671,7 +2058,7 @@ itemCount: logs.length,
 itemBuilder: (context, i) => Padding(
 padding: const EdgeInsets.symmetric(vertical: 2),
 child: Text(
-'• ${logs.elementAt(i)}',
+'• ${logs[i]}',
 style: TextStyle(
 fontSize: 12,
 fontWeight: i == 0 ? FontWeight.w600 : FontWeight.normal,
@@ -1681,67 +2068,107 @@ color: i == 0 ? Colors.white : Colors.white60,
 ),
 ),
 ),
-]),
+],
 ),
 );
 }
-Widget _playerBadge(String title, int balance, int propsCount, Color color, bool active) {
-return Container(
-padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+Widget _playerBadge(
+String title,
+int balance,
+int propsCount,
+Color color,
+bool active, {
+bool isBot = false,
+bool bankrupt = false,
+bool jailed = false,
+}) {
+return Opacity(
+opacity: bankrupt ? 0.45 : 1.0,
+child: Container(
+padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
 decoration: BoxDecoration(
 color: active ? color.withValues(alpha: 0.25) : Colors.blueGrey.shade800,
 borderRadius: BorderRadius.circular(10),
 border: Border.all(color: active ? color : Colors.blueGrey.shade700, width: 2),
 ),
 child: Column(
-children: List.of([
-Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: color)),
+children: [
+Row(
+mainAxisAlignment: MainAxisAlignment.center,
+children: [
+Icon(isBot ? Icons.smart_toy_outlined : Icons.person, size: 12, color: color),
+const SizedBox(width: 3),
+Flexible(
+child: Text(
+title,
+maxLines: 1,
+overflow: TextOverflow.ellipsis,
+style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: color),
+),
+),
+],
+),
 const SizedBox(height: 2),
-Text('$balance', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Colors.white)),
-Text('Улиц: $propsCount', style: const TextStyle(fontSize: 10, color: Colors.white60)),
-]),
+Text(
+bankrupt ? 'БАНКРОТ' : '$balance',
+style: TextStyle(
+fontSize: bankrupt ? 12 : 16,
+fontWeight: FontWeight.w900,
+color: bankrupt ? Colors.redAccent : Colors.white,
+),
+),
+            Text(
+              jailed && !bankrupt ? '🔒 В ТЮРЬМЕ' : 'Улиц: $propsCount',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: jailed && !bankrupt ? FontWeight.bold : FontWeight.normal,
+                color: jailed && !bankrupt ? Colors.redAccent : Colors.white60,
+              ),
+            ),
+],
+),
 ),
 );
 }
-  Widget _diceBox(int val) {
-    return Container(
-      width: 46,
-      height: 46,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: Colors.blueGrey.shade800,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.white54, width: 2),
-        boxShadow: List.of(const [BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2))]),
-      ),
-      child: Text('$val', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white)),
-    );
-  } //
-  Widget _buildPlayerToken(Color baseColor) {
-    return Container(
-      width: 22,
-      height: 22,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: RadialGradient(
-          center: const Alignment(-0.35, -0.35),
-          radius: 0.85,
-          colors: List.of([
-            Colors.white.withValues(alpha: 0.9),
-            baseColor,
-            Color.lerp(baseColor, Colors.black, 0.45)!,
-          ]),
-          stops: const [0.0, 0.45, 1.0],
-        ),
-        border: Border.all(color: Colors.black87, width: 1.5),
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black54,
-            blurRadius: 4,
-            offset: Offset(1.5, 2),
-          ),
-        ],
-      ),
-    );
-  }
-} // <-- Это самая последняя скобка файла
+Widget _diceBox(int val) {
+return Container(
+width: 46,
+height: 46,
+alignment: Alignment.center,
+decoration: BoxDecoration(
+color: Colors.blueGrey.shade800,
+borderRadius: BorderRadius.circular(10),
+border: Border.all(color: Colors.white54, width: 2),
+boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2))],
+),
+child: Text('$val', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white)),
+);
+}
+Widget _buildPlayerToken(Color baseColor, {double size = 20}) {
+return Container(
+width: size,
+height: size,
+decoration: BoxDecoration(
+shape: BoxShape.circle,
+gradient: RadialGradient(
+center: const Alignment(-0.35, -0.35),
+radius: 0.85,
+colors: [
+Colors.white.withValues(alpha: 0.9),
+baseColor,
+Color.lerp(baseColor, Colors.black, 0.45)!,
+],
+stops: const [0.0, 0.45, 1.0],
+),
+border: Border.all(color: Colors.black87, width: 1.5),
+boxShadow: const [
+BoxShadow(
+color: Colors.black54,
+blurRadius: 4,
+offset: Offset(1.5, 2),
+),
+],
+),
+);
+}
+}
