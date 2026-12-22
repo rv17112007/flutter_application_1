@@ -160,6 +160,67 @@ class SoundFX {
   }
   static Future<void> action() async => _playBytes(_actionWav);
   static Future<void> alert() async => _playBytes(_alertWav);
+
+  static Future<void> sadTrombone() async {
+    if (!enabled) return;
+    final notes = [
+      (294.0, 285.0, 230),
+      (277.0, 268.0, 230),
+      (262.0, 253.0, 230),
+      (247.0, 210.0, 620),
+    ];
+    for (int i = 0; i < notes.length; i++) {
+      final n = notes[i];
+      final data = _buildToneWav(
+        freqStart: n.$1,
+        freqEnd: n.$2,
+        durationMs: n.$3,
+        volume: 0.75,
+      );
+      await _playBytes(data);
+      await Future.delayed(Duration(milliseconds: n.$3 + (i < 3 ? 45 : 0)));
+    }
+  }
+  static Future<void> fireworks() async {
+    if (!enabled) return;
+    final notes = [
+      (start: 523.25, end: 530.0, dur: 110, vol: 0.65, noise: false),
+      (start: 659.25, end: 668.0, dur: 110, vol: 0.70, noise: false),
+      (start: 783.99, end: 795.0, dur: 120, vol: 0.75, noise: false),
+      (start: 1046.50, end: 1065.0, dur: 320, vol: 0.85, noise: false),
+      (start: 1318.51, end: 1567.98, dur: 260, vol: 0.45, noise: true),
+    ];
+
+    for (final n in notes) {
+      final data = _buildToneWav(
+        freqStart: n.start,
+        freqEnd: n.end,
+        durationMs: n.dur,
+        volume: n.vol,
+        noiseBurst: n.noise,
+      );
+      await _playBytes(data);
+      await Future.delayed(Duration(milliseconds: n.dur + 20));
+    }
+  }
+  static Future<void> coinBonus() async {
+    if (!enabled) return;
+    final notes = [
+      (start: 987.77, end: 995.0, dur: 110, vol: 0.85),
+      (start: 1318.51, end: 1330.0, dur: 260, vol: 0.90),
+    ];
+
+    for (final n in notes) {
+      final data = _buildToneWav(
+        freqStart: n.start,
+        freqEnd: n.end,
+        durationMs: n.dur,
+        volume: n.vol,
+      );
+      await _playBytes(data);
+      await Future.delayed(Duration(milliseconds: n.dur + 25));
+    }
+  }
 }
 
 enum BotDifficulty { easy, hard }
@@ -464,24 +525,32 @@ const Text(
 'Сложность ботов:',
 style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold, fontSize: 13),
 ),
-RadioListTile(
-dense: true,
-value: BotDifficulty.easy,
-groupValue: selectedDiff,
-activeColor: playerColors[0],
-title: const Text('Новичок', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-subtitle: const Text('Редко строит дома, уступчив на аукционе', style: TextStyle(color: Colors.white60, fontSize: 11)),
-onChanged: (v) => setDialogState(() => selectedDiff = v!),
-),
-RadioListTile(
-dense: true,
-value: BotDifficulty.hard,
-groupValue: selectedDiff,
-activeColor: playerColors[1],
-title: const Text('Акула бизнеса', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-subtitle: const Text('Активно скупает улицы и строит отели', style: TextStyle(color: Colors.white60, fontSize: 11)),
-onChanged: (v) => setDialogState(() => selectedDiff = v!),
-),
+                      RadioGroup<BotDifficulty>(
+                        groupValue: selectedDiff,
+                        onChanged: (v) {
+                          if (v != null) {
+                            setDialogState(() => selectedDiff = v);
+                          }
+                        },
+                        child: Column(
+                          children: [
+                            RadioListTile<BotDifficulty>(
+                              dense: true,
+                              value: BotDifficulty.easy,
+                              activeColor: playerColors[0],
+                              title: const Text('Новичок', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                              subtitle: const Text('Редко строит дома, уступчив на аукционе', style: TextStyle(color: Colors.white60, fontSize: 11)),
+                            ),
+                            RadioListTile<BotDifficulty>(
+                              dense: true,
+                              value: BotDifficulty.hard,
+                              activeColor: playerColors[1],
+                              title: const Text('Акула бизнеса', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                              subtitle: const Text('Активно скупает улицы и строит отели', style: TextStyle(color: Colors.white60, fontSize: 11)),
+                            ),
+                          ],
+                        ),
+                      ),
 ],
 ),
 ),
@@ -554,7 +623,7 @@ BoardTile(name: 'Грузинский вал', type: TileType.property, color: C
 BoardTile(name: 'Новинский б-р', type: TileType.property, color: Colors.yellow.shade700, groupId: 'yellow', price: 260, baseRent: 50, houseCost: 150),
 BoardTile(name: 'Водопровод', type: TileType.property, color: Colors.blueGrey.shade400, groupId: 'utility', price: 150, baseRent: 30),
 BoardTile(name: 'Смоленская', type: TileType.property, color: Colors.yellow.shade700, groupId: 'yellow', price: 280, baseRent: 55, houseCost: 150),
-BoardTile(name: 'В ТЮРЬМУ!', type: TileType.goToJail),
+BoardTile(name: 'В ТЮРЬМУ!', type: TileType.goToJail, imagePath: 'assets/gotojail.png'),
 BoardTile(name: 'Щусева ул.', type: TileType.property, color: Colors.green.shade700, groupId: 'green', price: 300, baseRent: 60, houseCost: 200),
 BoardTile(name: 'Гоголевский б-р', type: TileType.property, color: Colors.green.shade700, groupId: 'green', price: 300, baseRent: 60, houseCost: 200),
 BoardTile(name: 'Шанс', type: TileType.chance, imagePath: 'assets/chance.png'),
@@ -680,17 +749,22 @@ int steps = d1 + d2;
     for (int i = 0; i < steps; i++) {
       await Future.delayed(const Duration(milliseconds: 160));
       await SoundFX.step();
+      final int nextPos = (positions[p] + 1) % 40;
       setState(() {
-        int nextPos = (positions[p] + 1) % 40;
         positions[p] = nextPos;
         if (nextPos == 0) {
           money[p] += 200;
           _addLog('${_playerName(p)} проходит СТАРТ и получает +200!');
-          SoundFX.action();
         }
       });
-    }
 
+      // Если фишка наступила на СТАРТ — делаем паузу, чисто проигрываем звук +200 и идём дальше
+      if (nextPos == 0) {
+        await Future.delayed(const Duration(milliseconds: 150));
+        await SoundFX.coinBonus();
+        await Future.delayed(const Duration(milliseconds: 350));
+      }
+    }
     // 3. Пауза на финише и возврат фишки к стандартному размеру
     await Future.delayed(const Duration(milliseconds: 220));
     setState(() => movingPlayerIndex = null);
@@ -735,12 +809,15 @@ anyoneCanBid = true;
 break;
 }
 }
-if (!bought && anyoneCanBid) {
-_addLog('Отказ от покупки «${tile.name}» — начинается аукцион!');
-await _runAuctionDialog(tile, p);
-} else if (!bought) {
-_addLog('У игроков недостаточно средств для аукциона за «${tile.name}».');
-}
+      if (!bought && difficulty == BotDifficulty.hard && anyoneCanBid) {
+        _addLog('Отказ от покупки «${tile.name}» — начинается аукцион!');
+        await _runAuctionDialog(tile, p);
+      } else if (!bought && difficulty == BotDifficulty.hard) {
+        _addLog('У игроков недостаточно средств для аукциона за «${tile.name}».');
+      } else if (!bought) {
+        _addLog('${_playerName(p)} пропускает покупку «${tile.name}».');
+      }
+
 } else if (tile.owner != p) {
 if (tile.isMortgaged) {
 _addLog('Улица «${tile.name}» заложена — аренда не взимается.');
@@ -810,7 +887,19 @@ return;
 }
 _endTurn();
 }
+  void _launchFireworks() {
+    late OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => FireworksOverlay(
+        onComplete: () {
+          if (entry.mounted) entry.remove();
+        },
+      ),
+    );
+    Overlay.of(context).insert(entry);
+  }
 Future _triggerChanceCard(int p) async {
+    final int moneyBefore = money[p];
 int cardIdx = _rng.nextInt(10);
 String title = 'Карточка «ШАНС»';
 String description = '';
@@ -890,12 +979,18 @@ description = 'Арест за финансовые махинации! Вы о�
 isPositive = false;
 break;
 }
-if (isPositive) {
-await SoundFX.action();
-} else {
-await SoundFX.alert();
-}
-_addLog('Шанс (${_playerName(p)}): $description');
+    if (isPositive) {
+      if (money[p] > moneyBefore) {
+        _launchFireworks();
+        SoundFX.fireworks();
+      } else {
+        await SoundFX.action();
+      }
+    } else {
+      await SoundFX.sadTrombone();
+    }
+    _addLog('Шанс (${_playerName(p)}): $description');
+    if (!mounted) return;
     await showDialog(
       context: context,
       barrierDismissible: false,
@@ -1191,26 +1286,33 @@ if (isBot[currentPlayer] && !isBankrupt[currentPlayer]) {
 Future.delayed(const Duration(milliseconds: 700), _takeTurn);
 }
 }
-Future _askBuyDialog(int p, BoardTile tile) async {
-return await showDialog(
-context: context,
-barrierDismissible: false,
-builder: (ctx) => AlertDialog(
-title: Text('${_playerName(p)}: купить ${tile.name}?'),
-content: Text(
-'Цена: ${tile.price}\nБазовая аренда: ${tile.baseRent}\n'
-'${tile.canBuildHouses ? "Цена дома: ${tile.houseCost}\n" : ""}'
-'Ваш баланс: ${money[p]}\n\n'
-'(При нажатии «Пропустить» улица уйдёт на аукцион)',
-),
-actions: [
-TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Пропустить (Аукцион)')),
-ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Купить')),
-],
-),
-) ??
-false;
-}
+  Future _askBuyDialog(int p, BoardTile tile) async {
+    final bool isHard = difficulty == BotDifficulty.hard;
+    return await showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+            title: Text('${_playerName(p)}: купить ${tile.name}?'),
+            content: Text(
+              'Цена: ${tile.price}\nБазовая аренда: ${tile.baseRent}\n'
+              '${tile.canBuildHouses ? "Цена дома: ${tile.houseCost}\n" : ""}'
+              'Ваш баланс: ${money[p]}'
+              '${isHard ? "\n\n(При нажатии «Пропустить» улица уйдёт на аукцион)" : ""}',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(isHard ? 'Пропустить (Аукцион)' : 'Пропустить'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Купить'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
 void _showTileInfo(BoardTile tile) {
 if (tile.type != TileType.property) return;
 SoundFX.step();
@@ -1507,7 +1609,7 @@ decoration: BoxDecoration(color: tile.color, borderRadius: BorderRadius.circular
 const SizedBox(width: 8),
 Expanded(
 child: Text(
-'tile.name {tile.isMortgaged ? "[ЗАЛОЖЕНА]" : ""}',
+'${tile.name} ${tile.isMortgaged ? "[ЗАЛОЖЕНА]" : ""}',
 style: TextStyle(
 color: tile.isMortgaged ? Colors.orangeAccent : Colors.white,
 fontWeight: FontWeight.bold,
@@ -1725,10 +1827,11 @@ child: const Text('Новая партия'),
                   '• Нажмите на любую клетку доски, чтобы посмотреть её цену, текущую аренду и владельца.',
                 ),
                 _ruleSection(
-                  '🔨 Покупка и аукцион (шаг +10)',
-                  '• Встав на свободную улицу, вы можете купить её по номиналу или отказаться.\n'
-                  '• При отказе сразу начинается аукцион с 50% цены и шагом ставки +10 для всех игроков.',
-                ),
+                '🔨 Покупка и аукцион (шаг +10)',
+                '• Встав на свободную улицу, вы можете купить её по номиналу или отказаться.\n'
+                '• На уровне «Новичок» при отказе улица просто остаётся свободной.\n'
+                '• На уровне «Акула бизнеса» при отказе сразу начинается аукцион с 50% цены и шагом ставки +10 для всех игроков.',
+              ),
                 _ruleSection(
                   '🏠 Монополия и равномерная застройка',
                   '• Собрав все улицы одного цвета, вы получаете двойную базовую аренду.\n'
@@ -1961,24 +2064,39 @@ child: tile.isMortgaged
 Expanded(
 child: Center(
 child: Padding(
-padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
-                      child: tile.type == TileType.chance
-                          ? AnimatedChanceIcon(imagePath: tile.imagePath)
-                          : (tile.imagePath != null
-                              ? Image.asset(tile.imagePath!, fit: BoxFit.contain)
-                              : Text(
-                                  tile.name,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: -0.4,
-                                    height: 1.05,
-                                  ),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                )), // Text
-),
+                    padding: (tile.type == TileType.chance ||
+                            tile.type == TileType.goToJail ||
+                            tile.type == TileType.jail ||
+                            tile.type == TileType.start ||
+                            tile.type == TileType.parking ||
+                            tile.type == TileType.tax)
+                        ? EdgeInsets.zero
+                        : const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+                    child: switch (tile.type) {
+                      TileType.chance => AnimatedChanceIcon(imagePath: tile.imagePath),
+                      TileType.goToJail => AnimatedGoToJailIcon(imagePath: tile.imagePath),
+                      TileType.jail => AnimatedJailIcon(imagePath: tile.imagePath,
+                          hasPrisoners: inJail.any((isIn) => isIn),
+                        ),
+                      TileType.start => const AnimatedStartIcon(),
+                      TileType.parking => const AnimatedParkingIcon(),
+                      TileType.tax => AnimatedTaxIcon(title: tile.name),
+                      _ => tile.imagePath != null
+                          ? Image.asset(tile.imagePath!, fit: BoxFit.contain)
+                            : Text(
+                                tile.name,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: -0.4,
+                                  height: 1.05,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                      },
+                    ),
 ),
 ),
 if (tile.type == TileType.parking && freeParkingPot > 0)
@@ -2536,19 +2654,18 @@ class _AnimatedChanceIconState extends State<AnimatedChanceIcon>
         final double angleY = (t - 0.5) * 0.55; // 3D-поворот влево-вправо
         final double liftY = (t - 0.5) * -4.0; // лёгкое парение вверх-вниз
         final double scale = 0.96 + (t * 0.08); // мягкая пульсация
-
         return Transform(
           alignment: Alignment.center,
-          transform: Matrix4.identity()
-            ..setEntry(3, 2, 0.003) // перспектива для 3D-объёма
-            ..translate(0.0, liftY)
-            ..rotateY(angleY)
-            ..scale(scale),
+                transform: Matrix4.identity()
+        ..setEntry(3, 2, 0.003)
+        ..multiply(Matrix4.translationValues(0.0, liftY, 0.0))
+        ..rotateY(angleY)
+        ..multiply(Matrix4.diagonal3Values(scale, scale, 1.0)),
           child: child,
         );
       },
       child: Container(
-        margin: const EdgeInsets.all(2),
+        margin: EdgeInsets.zero,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(6),
           gradient: const LinearGradient(
@@ -2569,13 +2686,20 @@ class _AnimatedChanceIconState extends State<AnimatedChanceIcon>
             ),
           ],
         ),
-        child: Center(
+                child: ClipRRect(
+          borderRadius: BorderRadius.circular(5),
           child: widget.imagePath != null
-              ? Padding(
-                  padding: const EdgeInsets.all(2.0),
-                  child: Image.asset(widget.imagePath!, fit: BoxFit.contain),
+              ? Transform.scale(
+                  scale: 1.04,
+                  child: Image.asset(
+                    widget.imagePath!,
+                    fit: BoxFit.contain,
+                    width: double.infinity,
+                    height: double.infinity,
+                  ),
                 )
-              : const Text(
+              : const Center(
+                  child: Text(
                   '?',
                   style: TextStyle(
                     fontSize: 22,
@@ -2591,6 +2715,649 @@ class _AnimatedChanceIconState extends State<AnimatedChanceIcon>
                   ),
                 ),
         ),
+                ),
+      ),
+    );
+  }
+}
+class AnimatedGoToJailIcon extends StatefulWidget {
+  final String? imagePath;
+  const AnimatedGoToJailIcon({super.key, this.imagePath});
+
+  @override
+  State<AnimatedGoToJailIcon> createState() => _AnimatedGoToJailIconState();
+}
+
+class _AnimatedGoToJailIconState extends State<AnimatedGoToJailIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final double t = Curves.easeInOut.transform(_controller.value);
+        final double tiltZ = sin(_controller.value * pi * 2) * 0.08;
+        final double scale = 0.96 + (t * 0.07);
+        final Color sirenColor = Color.lerp(
+          const Color(0xFFD32F2F),
+          const Color(0xFF1565C0),
+          t,
+        )!;
+
+        return Transform(
+          alignment: Alignment.center,
+          transform: Matrix4.identity()
+            ..setEntry(3, 2, 0.003)
+            ..rotateZ(tiltZ)
+            ..multiply(Matrix4.diagonal3Values(scale, scale, 1.0)),
+          child: Container(
+            margin: EdgeInsets.zero,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(6),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  sirenColor.withValues(alpha: 0.85),
+                  const Color(0xFF1A237E),
+                  const Color(0xFF0D1333),
+                ],
+              ),
+              border: Border.all(
+                color: Color.lerp(Colors.redAccent, Colors.lightBlueAccent, t)!,
+                width: 1.5,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: sirenColor.withValues(alpha: 0.65),
+                  blurRadius: 7,
+                  spreadRadius: 1,
+                ),
+              ],
+            ),
+            child: child,
+          ),
+        );
+      },
+            child: ClipRRect(
+        borderRadius: BorderRadius.circular(5),
+        child: widget.imagePath != null
+            ? Transform.scale(
+                scale: 1.32,
+                child: Image.asset(
+                  widget.imagePath!,
+                  fit: BoxFit.contain,
+                  width: double.infinity,
+                  height: double.infinity,
+                ),
+              )
+            : const Center(
+                child: Icon(
+                  Icons.local_police_rounded,
+                  color: Colors.amberAccent,
+                  size: 28,
+                ),
+              ),
+      ),
+    ); // AnimatedBuilder
+  }
+}
+class AnimatedStartIcon extends StatefulWidget {
+  const AnimatedStartIcon({super.key});
+
+  @override
+  State<AnimatedStartIcon> createState() => _AnimatedStartIconState();
+}
+
+class _AnimatedStartIconState extends State<AnimatedStartIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final double t = Curves.easeInOut.transform(_controller.value);
+        final double shiftX = (t - 0.5) * 5.0; // Плавный сдвиг стрелки вперёд
+
+        return Container(
+          width: double.infinity, // Растягиваем зелёный фон на всю ширину ячейки
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(5),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xFF66BB6A),
+                Color(0xFF2E7D32),
+                Color(0xFF1B5E20),
+              ],
+            ),
+            border: Border.all(color: Colors.amberAccent, width: 1.4),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.green.withValues(alpha: 0.45),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Text(
+                    'СТАРТ',
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                      letterSpacing: 0.5,
+                      height: 1.0,
+                      shadows: [Shadow(color: Colors.black54, offset: Offset(1, 1), blurRadius: 2)],
+                    ),
+                  ),
+                  Transform.translate(
+                    offset: Offset(-shiftX, 0), // Движение плавно влево
+                    child: const RotatedBox(
+                      quarterTurns: 2, // Стрелки указывают налево
+                      child: Icon(
+                        Icons.double_arrow_rounded,
+                        color: Colors.amberAccent,
+                        size: 16,
+                      ),
+                    ),
+                  ),
+                  const Text(
+                    '+200',
+                    style: TextStyle(
+                      fontSize: 8.5,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.amberAccent,
+                      height: 1.0,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+  }
+
+class AnimatedParkingIcon extends StatefulWidget {
+  const AnimatedParkingIcon({super.key});
+
+  @override
+  State<AnimatedParkingIcon> createState() => _AnimatedParkingIconState();
+}
+
+class _AnimatedParkingIconState extends State<AnimatedParkingIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final double t = Curves.easeInOut.transform(_controller.value);
+        final double scale = 0.96 + (t * 0.08);
+
+                return Container(
+          width: double.infinity, // Растягиваем на всю ширину ячейки
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(5),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xFF42A5F5),
+                Color(0xFF1565C0),
+                Color(0xFF0D47A1),
+              ],
+            ),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.85), width: 1.4),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.blue.withValues(alpha: 0.45),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Transform.scale(
+                    scale: scale,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(4),
+                        boxShadow: const [
+                          BoxShadow(color: Colors.black38, offset: Offset(1, 2), blurRadius: 2),
+                        ],
+                      ),
+                      child: const Text(
+                        'P',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFF1565C0),
+                          height: 1.1,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    'ПАРКОВКА',
+                    style: TextStyle(
+                      fontSize: 7.5,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class AnimatedTaxIcon extends StatefulWidget {
+  final String title;
+  const AnimatedTaxIcon({super.key, required this.title});
+
+  @override
+  State<AnimatedTaxIcon> createState() => _AnimatedTaxIconState();
+}
+
+class _AnimatedTaxIconState extends State<AnimatedTaxIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2000),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String amount = widget.title.contains('150') ? '-150' : '-100';
+
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final double t = Curves.easeInOut.transform(_controller.value);
+        final double angleY = (t - 0.5) * 0.45;
+        return Container(
+          width: double.infinity,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(5),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xFFEF5350),
+                Color(0xFFC62828),
+                Color(0xFF8E0000),
+              ],
+            ),
+            border: Border.all(color: Colors.amber.shade200, width: 1.2),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.red.withValues(alpha: 0.4),
+                blurRadius: 5,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Transform(
+                    alignment: Alignment.center,
+                    transform: Matrix4.identity()
+                      ..setEntry(3, 2, 0.003)
+                      ..rotateY(angleY),
+                    child: const Icon(
+                      Icons.monetization_on_rounded,
+                      color: Colors.amberAccent,
+                      size: 18,
+                    ),
+                  ),
+                  const Text(
+                    'НАЛОГ',
+                    style: TextStyle(
+                      fontSize: 8,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                      height: 1.05,
+                    ),
+                  ),
+                  Text(
+                    amount,
+                    style: const TextStyle(
+                      fontSize: 8.5,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.amberAccent,
+                      height: 1.05,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+class FireworksOverlay extends StatefulWidget {
+  final VoidCallback onComplete;
+  const FireworksOverlay({super.key, required this.onComplete});
+
+  @override
+  State<FireworksOverlay> createState() => _FireworksOverlayState();
+}
+
+class _FireworksOverlayState extends State<FireworksOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final List<_FireworkSpark> _sparks;
+
+  @override
+  void initState() {
+    super.initState();
+    final rnd = Random();
+    final palette = [
+      Colors.amberAccent,
+      Colors.orangeAccent,
+      Colors.cyanAccent,
+      Colors.pinkAccent,
+      Colors.lightGreenAccent,
+      Colors.yellow,
+    ];
+
+    // Генерируем 3 залпа салюта в разных точках экрана
+    final centers = [
+      const Offset(0.32, 0.35),
+      const Offset(0.68, 0.32),
+      const Offset(0.50, 0.48),
+    ];
+
+    _sparks = [];
+    for (int b = 0; b < centers.length; b++) {
+      final delay = b * 0.16;
+      for (int i = 0; i < 36; i++) {
+        final angle = (2 * pi * i) / 36 + (rnd.nextDouble() - 0.5) * 0.18;
+        final speed = 90.0 + rnd.nextDouble() * 140.0;
+        _sparks.add(_FireworkSpark(
+          origin: centers[b],
+          angle: angle,
+          speed: speed,
+          delay: delay,
+          size: 3.0 + rnd.nextDouble() * 3.5,
+          color: palette[rnd.nextInt(palette.length)],
+        ));
+      }
+    }
+
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1900),
+    )..forward().whenComplete(widget.onComplete);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          return CustomPaint(
+            size: MediaQuery.of(context).size,
+            painter: _FireworksPainter(
+              progress: _controller.value,
+              sparks: _sparks,
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _FireworkSpark {
+  final Offset origin;
+  final double angle;
+  final double speed;
+  final double delay;
+  final double size;
+  final Color color;
+
+  _FireworkSpark({
+    required this.origin,
+    required this.angle,
+    required this.speed,
+    required this.delay,
+    required this.size,
+    required this.color,
+  });
+}
+
+class _FireworksPainter extends CustomPainter {
+  final double progress;
+  final List<_FireworkSpark> sparks;
+
+  _FireworksPainter({required this.progress, required this.sparks});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final s in sparks) {
+      if (progress < s.delay) continue;
+      final localT = ((progress - s.delay) / (1.0 - s.delay)).clamp(0.0, 1.0);
+      final ease = Curves.easeOutCubic.transform(localT);
+
+      final cx = s.origin.dx * size.width;
+      final cy = s.origin.dy * size.height;
+
+      // Разлёт искр + лёгкое падение вниз под действием гравитации
+      final dx = cos(s.angle) * s.speed * ease;
+      final dy = sin(s.angle) * s.speed * ease + (localT * localT * 75.0);
+
+      final alpha = (1.0 - localT).clamp(0.0, 1.0);
+      final paint = Paint()
+        ..color = s.color.withValues(alpha: alpha)
+        ..style = PaintingStyle.fill;
+
+      canvas.drawCircle(Offset(cx + dx, cy + dy), s.size * (1.0 - localT * 0.4), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FireworksPainter oldDelegate) => true;
+}
+class AnimatedJailIcon extends StatefulWidget {
+  final String? imagePath;
+  final bool hasPrisoners;
+  const AnimatedJailIcon({super.key, this.imagePath, required this.hasPrisoners});
+
+  @override
+  State<AnimatedJailIcon> createState() => _AnimatedJailIconState();
+}
+
+class _AnimatedJailIconState extends State<AnimatedJailIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1900),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final double t = Curves.easeInOut.transform(_controller.value);
+        final double scale = 0.97 + (t * 0.06);
+        final Color borderColor = widget.hasPrisoners
+            ? Color.lerp(Colors.amberAccent, Colors.redAccent, t)!
+            : const Color(0xFF90CAF9);
+
+        return Transform(
+          alignment: Alignment.center,
+          transform: Matrix4.identity()
+            ..setEntry(3, 2, 0.003)
+            ..multiply(Matrix4.diagonal3Values(scale, scale, 1.0)),
+          child: Container(
+            width: double.infinity,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(5),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: widget.hasPrisoners
+                    ? [
+                        const Color(0xFFE65100),
+                        const Color(0xFF4527A0),
+                        const Color(0xFF1A237E),
+                      ]
+                    : [
+                        const Color(0xFF546E7A),
+                        const Color(0xFF263238),
+                        const Color(0xFF102027),
+                      ],
+              ),
+              border: Border.all(
+                color: borderColor,
+                width: widget.hasPrisoners ? 1.6 : 1.2,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: borderColor.withValues(alpha: widget.hasPrisoners ? 0.6 : 0.35),
+                  blurRadius: widget.hasPrisoners ? 7 : 4,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: child,
+          ),
+        );
+      },
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(5),
+        child: widget.imagePath != null
+            ? Transform.scale(
+                scale: 1.15,
+                child: Image.asset(
+                  widget.imagePath!,
+                  fit: BoxFit.fill,
+                  width: double.infinity,
+                  height: double.infinity,
+                ),
+              )
+            : const Center(
+                child: Icon(Icons.grid_on_rounded, color: Colors.white70, size: 22),
+              ),
       ),
     );
   }
