@@ -189,7 +189,8 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   List<int> money = List.filled(2, 1500);
   List<bool> inJail = List.filled(2, false);
   List<bool> isBankrupt = List.filled(2, false);
-
+  int? preparingPlayerIndex; // Фишка мигает и подпрыгивает перед стартом
+  int? movingPlayerIndex;    // Фишка увеличенная в пути
   int freeParkingPot = 0;
   int currentPlayer = 0;
   int dice1 = 1;
@@ -525,7 +526,7 @@ void _initBoard() {
 board = [
 BoardTile(name: 'СТАРТ\n+200', type: TileType.start),
 BoardTile(name: 'Житная ул.', type: TileType.property, color: Colors.brown, groupId: 'brown', price: 60, baseRent: 10, houseCost: 50),
-BoardTile(name: 'Шанс', type: TileType.chance),
+BoardTile(name: 'Шанс', type: TileType.chance, imagePath: 'assets/chance.png'),
 BoardTile(name: 'Нагатинская', type: TileType.property, color: Colors.brown, groupId: 'brown', price: 60, baseRent: 12, houseCost: 50),
 BoardTile(name: 'Налог\n-100', type: TileType.tax, price: 100),
 BoardTile(name: 'Рижская ж/д', type: TileType.property, color: Colors.blue, groupId: 'railroad', price: 200, baseRent: 35),
@@ -662,22 +663,39 @@ dice1 = d1;
 dice2 = d2;
 });
 int steps = d1 + d2;
-_addLog('${_playerName(p)} выбрасывает $d1 + $d2 = $steps');
-for (int i = 0; i < steps; i++) {
-await Future.delayed(const Duration(milliseconds: 140));
-await SoundFX.step();
-setState(() {
-int nextPos = (positions[p] + 1) % 40;
-positions[p] = nextPos;
-if (nextPos == 0) {
-money[p] += 200;
-_addLog('${_playerName(p)} проходит СТАРТ и получает +200!');
-SoundFX.action();
-}
-});
-}
-await _handleTile(p, board[positions[p]]);
-}
+    _addLog('${_playerName(p)} выбрасывает $d1 + $d2 = $steps');
+
+    // 1. Фишка 3 раза мигает и подпрыгивает перед началом движения
+    for (int b = 0; b < 3; b++) {
+      setState(() => preparingPlayerIndex = p);
+      await Future.delayed(const Duration(milliseconds: 110));
+      setState(() => preparingPlayerIndex = null);
+      await Future.delayed(const Duration(milliseconds: 90));
+    }
+
+    // 2. Увеличиваем фишку и двигаем по клеткам
+    setState(() => movingPlayerIndex = p);
+    await Future.delayed(const Duration(milliseconds: 120));
+
+    for (int i = 0; i < steps; i++) {
+      await Future.delayed(const Duration(milliseconds: 160));
+      await SoundFX.step();
+      setState(() {
+        int nextPos = (positions[p] + 1) % 40;
+        positions[p] = nextPos;
+        if (nextPos == 0) {
+          money[p] += 200;
+          _addLog('${_playerName(p)} проходит СТАРТ и получает +200!');
+          SoundFX.action();
+        }
+      });
+    }
+
+    // 3. Пауза на финише и возврат фишки к стандартному размеру
+    await Future.delayed(const Duration(milliseconds: 220));
+    setState(() => movingPlayerIndex = null);
+    await _handleTile(p, board[positions[p]]);
+  }
 Future _handleTile(int p, BoardTile tile) async {
 if (tile.type == TileType.property) {
 if (tile.owner == null) {
@@ -878,10 +896,11 @@ await SoundFX.action();
 await SoundFX.alert();
 }
 _addLog('Шанс (${_playerName(p)}): $description');
-await showDialog(
-context: context,
-barrierDismissible: false,
-builder: (ctx) => AlertDialog(
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+            builder: (ctx) => AlertDialog(
+
 backgroundColor: Colors.blueGrey.shade900,
 title: Row(
 children: [
@@ -901,8 +920,8 @@ style: ElevatedButton.styleFrom(backgroundColor: Colors.orange.shade800, foregro
 child: const Text('Принять'),
 ),
 ],
-),
-);
+      ), // AlertDialog
+    );
 if (cardIdx == 9) {
 setState(() {
 positions[p] = 10;
@@ -1870,10 +1889,10 @@ if (!isBankrupt[i] && positions[i] == bIdx) i
 if (present.isEmpty) return const SizedBox.shrink();
 double size = present.length > 2 ? 15 : 20;
 return Wrap(
-alignment: WrapAlignment.center,
-spacing: 2,
-runSpacing: 2,
-children: present.map((i) => _buildPlayerToken(_colorOf(i), size: size)).toList(),
+  alignment: WrapAlignment.center,
+  spacing: 2,
+  runSpacing: 2,
+  children: present.map((i) => _buildPlayerToken(_colorOf(i), size: size, playerIndex: i)).toList(),
 );
 }
 Widget _buildBoardGrid({bool showCenterPanel = true}) {
@@ -1943,20 +1962,22 @@ Expanded(
 child: Center(
 child: Padding(
 padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
-child: tile.imagePath != null
-? Image.asset(tile.imagePath!, fit: BoxFit.contain)
-: Text(
-tile.name,
-textAlign: TextAlign.center,
-style: const TextStyle(
-fontSize: 9,
-fontWeight: FontWeight.w600,
-letterSpacing: -0.4,
-height: 1.05,
-),
-maxLines: 2,
-overflow: TextOverflow.ellipsis,
-),
+                      child: tile.type == TileType.chance
+                          ? AnimatedChanceIcon(imagePath: tile.imagePath)
+                          : (tile.imagePath != null
+                              ? Image.asset(tile.imagePath!, fit: BoxFit.contain)
+                              : Text(
+                                  tile.name,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: -0.4,
+                                    height: 1.05,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                )), // Text
 ),
 ),
 ),
@@ -2160,13 +2181,18 @@ _diceBox(dice2),
 const SizedBox(width: 12),
 Expanded(
 child: ElevatedButton.icon(
-onPressed: (humanTurn && !isAnimating) ? _takeTurn : null,
-                  icon: Icon(
-                    inDebt
-                        ? Icons.warning_amber_rounded
-                        : (jailedTurn ? Icons.lock_clock : Icons.casino),
-                    size: 22,
-                  ),
+  onPressed: (humanTurn && !isAnimating)
+    ? () {
+      SoundFX.step();
+      _takeTurn();
+    }
+    : null,
+    icon: Icon(
+      inDebt
+      ? Icons.warning_amber_rounded
+      : (jailedTurn ? Icons.lock_clock : Icons.casino),
+      size: 22,
+    ),
                   label: Text(
                     inDebt
                         ? 'ПОГАСИТЬ ДОЛГ'
@@ -2413,31 +2439,159 @@ color: bankrupt ? Colors.redAccent : Colors.white,
     );
   }
 
-Widget _buildPlayerToken(Color baseColor, {double size = 20}) {
-return Container(
-width: size,
-height: size,
-decoration: BoxDecoration(
-shape: BoxShape.circle,
-gradient: RadialGradient(
-center: const Alignment(-0.35, -0.35),
-radius: 0.85,
-colors: [
-Colors.white.withValues(alpha: 0.9),
-baseColor,
-Color.lerp(baseColor, Colors.black, 0.45)!,
-],
-stops: const [0.0, 0.45, 1.0],
-),
-border: Border.all(color: Colors.black87, width: 1.5),
-boxShadow: const [
-BoxShadow(
-color: Colors.black54,
-blurRadius: 4,
-offset: Offset(1.5, 2),
-),
-],
-),
-);
+  Widget _buildPlayerToken(Color baseColor, {double size = 20, int? playerIndex}) {
+    final bool isPreparing = playerIndex != null && preparingPlayerIndex == playerIndex;
+    final bool isMoving = playerIndex != null && movingPlayerIndex == playerIndex;
+    final bool isActive = isPreparing || isMoving;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 140),
+      curve: Curves.easeOutBack,
+      // Фишка подпрыгивает вверх при мигании и парит во время хода
+      transform: Matrix4.translationValues(
+        0,
+        isPreparing ? -8.0 : (isMoving ? -4.0 : 0.0),
+        0,
+      ),
+      child: AnimatedScale(
+        // Увеличиваем фишку перед стартом и держим большой весь путь до финиша
+        scale: isPreparing ? 1.35 : (isMoving ? 1.45 : 1.0),
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutBack,
+        child: Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: RadialGradient(
+              center: const Alignment(-0.35, -0.35),
+              radius: 0.85,
+              colors: [
+                Colors.white.withValues(alpha: 0.9),
+                // Яркая вспышка при мигании перед началом движения
+                isPreparing
+                    ? Color.lerp(baseColor, Colors.white, 0.55)!
+                    : baseColor,
+                Color.lerp(baseColor, Colors.black, 0.45)!,
+              ],
+              stops: const [0.0, 0.45, 1.0],
+            ),
+            border: Border.all(
+              color: isPreparing
+                  ? Colors.amberAccent
+                  : (isMoving ? Colors.white : Colors.black87),
+              width: isActive ? 2.2 : 1.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: isPreparing
+                    ? Colors.amberAccent.withValues(alpha: 0.9)
+                    : (isMoving
+                        ? baseColor.withValues(alpha: 0.85)
+                        : Colors.black54),
+                blurRadius: isPreparing ? 12 : (isMoving ? 10 : 4),
+                spreadRadius: isPreparing ? 3 : (isMoving ? 1.5 : 0),
+                offset: Offset(1.5, isActive ? 5 : 2),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
+class AnimatedChanceIcon extends StatefulWidget {
+  final String? imagePath;
+  const AnimatedChanceIcon({super.key, this.imagePath});
+
+  @override
+  State<AnimatedChanceIcon> createState() => _AnimatedChanceIconState();
+}
+
+class _AnimatedChanceIconState extends State<AnimatedChanceIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2400),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final double t = Curves.easeInOut.transform(_controller.value);
+        final double angleY = (t - 0.5) * 0.55; // 3D-поворот влево-вправо
+        final double liftY = (t - 0.5) * -4.0; // лёгкое парение вверх-вниз
+        final double scale = 0.96 + (t * 0.08); // мягкая пульсация
+
+        return Transform(
+          alignment: Alignment.center,
+          transform: Matrix4.identity()
+            ..setEntry(3, 2, 0.003) // перспектива для 3D-объёма
+            ..translate(0.0, liftY)
+            ..rotateY(angleY)
+            ..scale(scale),
+          child: child,
+        );
+      },
+      child: Container(
+        margin: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(6),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xFFFFD54F),
+              Color(0xFFFF8F00),
+              Color(0xFFE65100),
+            ],
+          ),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.8), width: 1.2),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.deepOrange.withValues(alpha: 0.45),
+              blurRadius: 6,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Center(
+          child: widget.imagePath != null
+              ? Padding(
+                  padding: const EdgeInsets.all(2.0),
+                  child: Image.asset(widget.imagePath!, fit: BoxFit.contain),
+                )
+              : const Text(
+                  '?',
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                    shadows: [
+                      Shadow(
+                        color: Color(0xFFBF360C),
+                        offset: Offset(1.5, 2),
+                        blurRadius: 0,
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
 }
