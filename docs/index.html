@@ -53,6 +53,86 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+    <div id="loading-screen" style="
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at center, #16324F 0%, #0B192C 100%);
+    color: #FFFFFF;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    transition: opacity 0.45s ease;
+  ">
+    <div style="
+      width: 76px;
+      height: 76px;
+      border-radius: 20px;
+      background: linear-gradient(135deg, #00BFA5 0%, #00796B 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 40px;
+      box-shadow: 0 10px 30px rgba(0, 191, 165, 0.35);
+      margin-bottom: 22px;
+      animation: pulse 1.6s infinite ease-in-out;
+    ">🎲</div>
+
+    <div style="
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      margin-bottom: 8px;
+      text-align: center;
+    ">МОНОПОЛИЯ • MONOPOLY</div>
+
+    <div style="
+      font-size: 14px;
+      color: #80CBC4;
+      margin-bottom: 24px;
+      text-align: center;
+    ">Загрузка игры... / Loading game...</div>
+
+    <div style="
+      width: 220px;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      overflow: hidden;
+    ">
+      <div style="
+        width: 45%;
+        height: 100%;
+        background: linear-gradient(90deg, #00BFA5, #FFD54F);
+        border-radius: 999px;
+        animation: slide 1.2s infinite ease-in-out;
+      "></div>
+    </div>
+
+    <style>
+      @keyframes pulse {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.07); }
+      }
+      @keyframes slide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(240%); }
+      }
+    </style>
+  </div>
+
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      const loader = document.getElementById('loading-screen');
+      if (loader) {
+        loader.style.opacity = '0';
+        setTimeout(() => loader.remove(), 450);
+      }
+    });
+  </script>
+
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
