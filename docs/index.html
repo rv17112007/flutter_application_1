@@ -1,51 +1,85 @@
 <!DOCTYPE html>
 <html>
 <head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
   <base href="/flutter_application_1/">
+
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="A new Flutter project.">
+
+  <!--
+    Uncomment the tag below to lay the app out underneath the parts of the
+    screen that the device obstructs, such as a display cutout, the rounded
+    corners of the screen, or a home indicator.
+
+    Without it, the browser keeps the app clear of them, and `SafeArea` and
+    `MediaQuery.paddingOf` report no padding. With it, the app covers the whole
+    screen, and it is up to the app to keep its own content out of the way,
+    which is what `SafeArea` is for.
+  -->
+  <!-- <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"> -->
+
+  <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="flutter_application_1">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
-  <link rel="icon" type="image/png" href="..\assets\icon.png"/>
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
 
   <title>flutter_application_1</title>
   <link rel="manifest" href="manifest.json">
+  <img src="favicon.png" alt="Logo" style="width: 100%; height: 100%; object-fit: contain;">
 </head>
 <body>
-    <div id="loading-screen"
-      style="
-        position: fixed;
-        inset: 0;
-        z-index: 9999;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        background: radial-gradient(circle at center, #16324F 0%, #0B192C 100%);
-        color: #FFFFFF;
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        transition: opacity 0.45s ease;
-      "
-    >
+  <!--
+    You can customize the "flutter_bootstrap.js" script.
+    This is useful to provide a custom configuration to the Flutter loader
+    or to give the user feedback during the initialization process.
+
+    For more details:
+    * https://docs.flutter.dev/platform-integration/web/initialization
+  -->
+    <div id="loading-screen" style="
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at center, #16324F 0%, #0B192C 100%);
+    color: #FFFFFF;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    transition: opacity 0.45s ease;
+  ">
     <div style="
-      width: 96px;
-      height: 96px;
-      border-radius: 22px;
-      background: transparent;
+      width: 76px;
+      height: 76px;
+      border-radius: 20px;
+      background: linear-gradient(135deg, #00BFA5 0%, #00796B 100%);
       display: flex;
       align-items: center;
       justify-content: center;
+      font-size: 40px;
       box-shadow: 0 10px 30px rgba(0, 191, 165, 0.35);
       margin-bottom: 22px;
-      overflow: hidden;
       animation: pulse 1.6s infinite ease-in-out;
-    ">
-      <img src="assets/assets/icon.png" alt="Logo" style="width: 100%; height: 100%; object-fit: contain;">
-    </div>
-
+    ">🎲</div>
 
     <div style="
       font-size: 24px;
@@ -53,18 +87,14 @@
       letter-spacing: 1px;
       margin-bottom: 8px;
       text-align: center;
-      ">
-      МОНОПОЛИЯ • MONOPOLY
-    </div>
+    ">МОНОПОЛИЯ • MONOPOLY</div>
 
     <div style="
       font-size: 14px;
       color: #80CBC4;
       margin-bottom: 24px;
       text-align: center;
-      ">
-      Загрузка игры... / Loading game...
-    </div>
+    ">Загрузка игры... / Loading game...</div>
 
     <div style="
       width: 220px;
@@ -79,8 +109,7 @@
         background: linear-gradient(90deg, #00BFA5, #FFD54F);
         border-radius: 999px;
         animation: slide 1.2s infinite ease-in-out;
-      ">
-      </div>
+      "></div>
     </div>
 
     <style>
