@@ -255,7 +255,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   ];
 
   int playerCount = 2;
-  List<String> playerNames = ['Игрок 1', 'Бот 1'];
+    List<String> playerNames = [tr('Игрок 1', 'Player 1'), tr('Бот 1', 'Bot 1')];
   List<bool> isBot = [false, true];
   List<int> positions = List.filled(2, 0);
   List<int> money = List.filled(2, 1500);
@@ -268,7 +268,8 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   int dice1 = 1;
   int dice2 = 1;
   bool isAnimating = false;
-  List<String> logs = ['Добро пожаловать в Монополию!'];
+   List<String> logs = [tr('Добро пожаловать в Монополию!', 'Welcome to Monopoly!')];
+
 
   static const String _saveKey = 'monopoly_saved_game_v2';
   BotDifficulty difficulty = BotDifficulty.hard;
@@ -281,8 +282,9 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   }
 
   Color _colorOf(int idx) => playerColors[idx % playerColors.length];
-  String _playerName(int idx) =>
-      (idx >= 0 && idx < playerNames.length) ? playerNames[idx] : 'Игрок ${idx + 1}';
+  String _playerName(int idx) => idx < playerNames.length
+      ? playerNames[idx]
+      : (idx == 0 ? tr('Игрок 1', 'Player 1') : tr('Бот $idx', 'Bot $idx'));
 
   Future<void> _saveGame() async {
     try {
@@ -327,7 +329,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
       final data = jsonDecode(raw) as Map<String, dynamic>;
       setState(() {
         playerCount = data['playerCount'] ?? 2;
-        playerNames = List<String>.from(data['playerNames'] ?? ['Игрок 1', 'Бот 1']);
+        playerNames = List<String>.from(data['playerNames'] ?? [tr('Игрок 1', 'Player 1'), tr('Бот 1', 'Bot 1')]);
         isBot = List<bool>.from(data['isBot'] ?? [false, true]);
         positions = List<int>.from(data['positions']);
         money = List<int>.from(data['money']);
@@ -339,7 +341,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
         dice2 = data['dice2'] ?? 1;
         difficulty = BotDifficulty.values[data['difficulty'] ?? 1];
         SoundFX.enabled = data['sound'] ?? true;
-        logs = List<String>.from(data['logs'] ?? ['Партия восстановлена!']);
+        logs = List<String>.from(data['logs'] ?? [tr('Партия восстановлена!', 'Game restored!')]);
         final tilesData = data['tiles'] as List<dynamic>;
         for (int i = 0; i < board.length && i < tilesData.length; i++) {
           final item = tilesData[i] as Map<String, dynamic>;
@@ -376,9 +378,12 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
       dice1 = 1;
       dice2 = 1;
       isAnimating = false;
-      logs = [
-        'Новая игра ($count игроков, ${chosen == BotDifficulty.easy ? "Новичок" : "Акула бизнеса"})! Ходит ${names[0]}.'
-      ];
+    logs = [
+      tr(
+        'Новая игра ($count игроков, ${chosen == BotDifficulty.easy ? "Новичок" : "Акула бизнеса"})! Ходит ${names[0]}.',
+        'New game ($count players, ${chosen == BotDifficulty.easy ? "Rookie" : "Business Tycoon"})! ${names[0]}\'s turn.',
+      ),
+    ];
       _initBoard();
     });
     await _saveGame();
