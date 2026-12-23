@@ -1126,7 +1126,7 @@ case 1:
           'Отправляйтесь на случайное поле! Если это поле свободно — можете его купить, если занято — заплатите аренду.',
           'Advance to a random space! If this space is unowned, you may buy it; if owned, pay rent.',
         );
-_rng.nextInt(40);
+moveToIndex = _rng.nextInt(40);
 passStartBonus = true;
 break;
 case 2:
@@ -1135,7 +1135,7 @@ case 2:
           'Advance to a random space. If you pass "GO", collect +200.',
         );
 
-_rng.nextInt(40);
+moveToIndex = _rng.nextInt(40);
 passStartBonus = true;
 break;
 case 3:
