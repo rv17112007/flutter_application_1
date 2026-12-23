@@ -13,9 +13,17 @@ class MonopolyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Монополия iPad',
+      title: 'Монополия / Monopoly',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(primarySwatch: Colors.teal, useMaterial3: true),
+      theme: ThemeData(
+        brightness: Brightness.dark,
+        primarySwatch: Colors.teal,
+        useMaterial3: true,
+        chipTheme: const ChipThemeData(
+          backgroundColor: Color(0xFF263238),
+          disabledColor: Color(0xFF1C252C),
+        ),
+      ),
       home: const MonopolyGameScreen(),
     );
   }
@@ -225,6 +233,9 @@ class SoundFX {
 
 enum BotDifficulty { easy, hard }
 
+bool isEnglish = false;
+String tr(String ru, String en) => isEnglish ? en : ru;
+
 class MonopolyGameScreen extends StatefulWidget {
   const MonopolyGameScreen({super.key});
 
@@ -386,7 +397,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
       if (i < playerNames.length) {
         defaultName = playerNames[i];
       } else {
-        defaultName = i == 0 ? 'Игрок 1' : 'Бот $i';
+        defaultName = i == 0 ? tr('Игрок 1', 'Player 1') : tr('Бот $i', 'Bot $i');
       }
       return TextEditingController(text: defaultName);
     });
@@ -396,6 +407,26 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
       return i > 0;
     });
 
+    void applyLanguageNames(bool en) {
+      isEnglish = en;
+      for (int i = 0; i < 4; i++) {
+        final txt = controllers[i].text.trim();
+        if (en) {
+          if (txt.startsWith('Игрок ')) {
+            controllers[i].text = 'Player ${txt.substring(6)}';
+          } else if (txt.startsWith('Бот ')) {
+            controllers[i].text = 'Bot ${txt.substring(4)}';
+          }
+        } else {
+          if (txt.startsWith('Player ')) {
+            controllers[i].text = 'Игрок ${txt.substring(7)}';
+          } else if (txt.startsWith('Bot ')) {
+            controllers[i].text = 'Бот ${txt.substring(4)}';
+          }
+        }
+      }
+    }
+
     showDialog(
       context: context,
       barrierDismissible: !isInitial,
@@ -403,7 +434,9 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
         builder: (context, setDialogState) => AlertDialog(
           backgroundColor: Colors.blueGrey.shade900,
           title: Text(
-            isInitial ? 'Настройка партии' : 'Новая игра',
+            isInitial
+                ? tr('Настройка партии', 'Game Setup')
+                : tr('Новая игра', 'New Game'),
             style: const TextStyle(color: Colors.white),
           ),
           content: SizedBox(
@@ -413,9 +446,75 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'Количество игроков:',
-                    style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold, fontSize: 13),
+                  Text(
+                    tr('Язык игры / Language:', 'Language / Язык игры:'),
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: ChoiceChip(
+                            color: WidgetStateProperty.resolveWith(
+                              (states) => states.contains(WidgetState.selected) ? Colors.teal.shade600 : Colors.white12,
+                            ),
+                            label: const SizedBox(
+                              width: double.infinity,
+                              child: Text('🇷🇺 Русский', textAlign: TextAlign.center),
+                            ),
+                            selected: !isEnglish,
+                            selectedColor: Colors.teal.shade600,
+                            labelStyle: TextStyle(
+                              color: !isEnglish ? Colors.white : Colors.white70,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            onSelected: (_) {
+                              setDialogState(() => applyLanguageNames(false));
+                              setState(() => _initBoard());
+                            },
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 4),
+                          child: ChoiceChip(
+                          color: WidgetStateProperty.resolveWith(
+                            (states) => states.contains(WidgetState.selected) ? Colors.teal.shade600 : Colors.white12,
+                          ),
+                        label: const SizedBox(
+                          width: double.infinity,
+                              child: Text('🇬🇧 English', textAlign: TextAlign.center),
+                            ),
+                            selected: isEnglish,
+                            selectedColor: Colors.teal.shade600,
+                            labelStyle: TextStyle(
+                              color: isEnglish ? Colors.white : Colors.white70,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            onSelected: (_) {
+                              setDialogState(() => applyLanguageNames(true));
+                              setState(() => _initBoard());
+                            },
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    tr('Количество игроков:', 'Number of players:'),
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Row(
@@ -425,52 +524,60 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                           child: ChoiceChip(
-                            label: Center(
+                            color: WidgetStateProperty.resolveWith(
+                              (states) => states.contains(WidgetState.selected) ? Colors.teal.shade600 : Colors.white12,
+                            ),
+                            label: SizedBox(
+                              width: double.infinity,
                               child: Text(
-                                '$cnt игрока',
-                                style: TextStyle(
-                                  color: active ? Colors.black : Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                ),
+                                tr('$cnt игрока', '$cnt Players'),
+                                textAlign: TextAlign.center,
                               ),
                             ),
                             selected: active,
-                            selectedColor: Colors.tealAccent,
-                            backgroundColor: Colors.blueGrey.shade800,
+                            selectedColor: playerColors[0],
+                            labelStyle: TextStyle(
+                              color: active ? Colors.black : Colors.white70,
+                              fontWeight: FontWeight.bold,
+                            ),
                             onSelected: (_) => setDialogState(() => selectedCount = cnt),
                           ),
                         ),
                       );
                     }).toList(),
                   ),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'Участники (введите имена и выберите Человек или Бот):',
-                    style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold, fontSize: 13),
+                  const SizedBox(height: 12),
+                  Text(
+                    tr('Участники и имена:', 'Players & Names:'),
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
                   ),
-                  const SizedBox(height: 8),
-...List.generate(selectedCount, (i) {
-final color = _colorOf(i);
-return Container(
-margin: const EdgeInsets.only(bottom: 8),
-padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-decoration: BoxDecoration(
-color: Colors.blueGrey.shade800,
-borderRadius: BorderRadius.circular(10),
-border: Border.all(color: color, width: 1.5),
-),
-child: Row(
-children: [
-Container(
-width: 18,
-height: 18,
-decoration: BoxDecoration(
-color: color,
-shape: BoxShape.circle,
-border: Border.all(color: Colors.black, width: 1.2),
-),
-),
-const SizedBox(width: 10),
+                  const SizedBox(height: 6),
+                  ...List.generate(selectedCount, (i) {
+                    final color = playerColors[i];
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: color.withValues(alpha: 0.6)),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 18,
+                            height: 18,
+                            decoration: BoxDecoration(
+                              color: color,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.black, width: 1.2),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: TextField(
                               controller: controllers[i],
@@ -481,7 +588,7 @@ const SizedBox(width: 10),
                               ),
                               decoration: InputDecoration(
                                 isDense: true,
-                                hintText: 'Введите имя игрока',
+                                hintText: tr('Введите имя игрока', 'Enter player name'),
                                 hintStyle: const TextStyle(color: Colors.white38),
                                 border: InputBorder.none,
                                 suffixIcon: slotIsBot[i]
@@ -491,8 +598,7 @@ const SizedBox(width: 10),
                               ),
                             ),
                           ),
-
-const SizedBox(width: 8),
+                          const SizedBox(width: 8),
                           ToggleButtons(
                             isSelected: [!slotIsBot[i], slotIsBot[i]],
                             onPressed: (btnIdx) {
@@ -500,20 +606,27 @@ const SizedBox(width: 8),
                                 slotIsBot[i] = btnIdx == 1;
                                 final txt = controllers[i].text.trim();
                                 if (slotIsBot[i]) {
-                                  controllers[i].text = 'Бот ${i + 1}';
-                                } else if (!slotIsBot[i] && txt.startsWith('Бот')) {
-                                  controllers[i].text = 'Игрок ${i + 1}';
+                                  controllers[i].text = tr('Бот ${i + 1}', 'Bot ${i + 1}');
+                                } else if (!slotIsBot[i] &&
+                                    (txt.startsWith('Бот') || txt.startsWith('Bot'))) {
+                                  controllers[i].text = tr('Игрок ${i + 1}', 'Player ${i + 1}');
                                 }
                               });
                             },
                             borderRadius: BorderRadius.circular(8),
-selectedColor: Colors.black,
-fillColor: color,
+                            selectedColor: Colors.black,
+                            fillColor: color,
 color: Colors.white70,
 constraints: const BoxConstraints(minHeight: 30, minWidth: 68),
-children: const [
-Text('Человек', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-Text('Бот', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+children: [
+Text(
+tr('Человек', 'Human'),
+style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+),
+Text(
+tr('Бот', 'Bot'),
+style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+),
 ],
 ),
 ],
@@ -521,36 +634,58 @@ Text('Бот', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
 );
 }),
 const SizedBox(height: 10),
-const Text(
-'Сложность ботов:',
-style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold, fontSize: 13),
+Text(
+tr('Сложность ботов:', 'Bot Difficulty:'),
+style: const TextStyle(
+color: Colors.white70,
+fontWeight: FontWeight.bold,
+fontSize: 13,
 ),
-                      RadioGroup<BotDifficulty>(
-                        groupValue: selectedDiff,
-                        onChanged: (v) {
-                          if (v != null) {
-                            setDialogState(() => selectedDiff = v);
-                          }
-                        },
-                        child: Column(
-                          children: [
-                            RadioListTile<BotDifficulty>(
-                              dense: true,
-                              value: BotDifficulty.easy,
-                              activeColor: playerColors[0],
-                              title: const Text('Новичок', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                              subtitle: const Text('Редко строит дома, уступчив на аукционе', style: TextStyle(color: Colors.white60, fontSize: 11)),
-                            ),
-                            RadioListTile<BotDifficulty>(
-                              dense: true,
-                              value: BotDifficulty.hard,
-                              activeColor: playerColors[1],
-                              title: const Text('Акула бизнеса', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                              subtitle: const Text('Активно скупает улицы и строит отели', style: TextStyle(color: Colors.white60, fontSize: 11)),
-                            ),
-                          ],
-                        ),
-                      ),
+),
+RadioGroup(
+groupValue: selectedDiff,
+onChanged: (v) {
+if (v != null) {
+setDialogState(() => selectedDiff = v);
+}
+},
+child: Column(
+children: [
+RadioListTile(
+dense: true,
+value: BotDifficulty.easy,
+activeColor: playerColors[0],
+title: Text(
+tr('Новичок', 'Rookie'),
+style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+),
+subtitle: Text(
+tr(
+'Редко строит дома, без аукциона при отказе',
+'Rarely builds houses, no auction on skip',
+),
+style: const TextStyle(color: Colors.white60, fontSize: 11),
+),
+),
+RadioListTile<BotDifficulty>(
+dense: true,
+value: BotDifficulty.hard,
+activeColor: playerColors[1],
+title: Text(
+tr('Акула бизнеса', 'Business Tycoon'),
+style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+),
+subtitle: Text(
+tr(
+'Активно скупает улицы, строит отели, обязательный аукцион',
+'Actively buys properties, builds hotels, mandatory auction',
+),
+style: const TextStyle(color: Colors.white60, fontSize: 11),
+),
+),
+],
+),
+),
 ],
 ),
 ),
@@ -559,7 +694,10 @@ actions: [
 if (!isInitial)
 TextButton(
 onPressed: () => Navigator.pop(ctx),
-child: const Text('Отмена', style: TextStyle(color: Colors.white60)),
+child: Text(
+tr('Отмена', 'Cancel'),
+style: const TextStyle(color: Colors.white70),
+),
 ),
 ElevatedButton(
 onPressed: () {
@@ -569,7 +707,11 @@ return;
 }
 final finalNames = List.generate(selectedCount, (i) {
 final raw = controllers[i].text.trim();
-return raw.isEmpty ? (slotIsBot[i] ? 'Бот ${i + 1}' : 'Игрок ${i + 1}') : raw;
+return raw.isEmpty
+? (slotIsBot[i]
+? tr('Бот ${i + 1}', 'Bot ${i + 1}')
+: tr('Игрок ${i + 1}', 'Player ${i + 1}'))
+: raw;
 });
 final finalBots = slotIsBot.take(selectedCount).toList();
 Navigator.pop(ctx);
@@ -584,7 +726,7 @@ style: ElevatedButton.styleFrom(
 backgroundColor: Colors.teal.shade600,
 foregroundColor: Colors.white,
 ),
-child: const Text('Начать игру'),
+child: Text(tr('Начать игру', 'Start Game')),
 ),
 ],
 ),
@@ -593,29 +735,29 @@ child: const Text('Начать игру'),
 }
 void _initBoard() {
 board = [
-BoardTile(name: 'СТАРТ\n+200', type: TileType.start),
+BoardTile(name: '${tr('СТАРТ', 'GO')}\n+200', type: TileType.start),
 BoardTile(name: 'Житная ул.', type: TileType.property, color: Colors.brown, groupId: 'brown', price: 60, baseRent: 10, houseCost: 50),
-BoardTile(name: 'Шанс', type: TileType.chance, imagePath: 'assets/chance.png'),
+BoardTile(name: tr('Шанс', 'Chance'), type: TileType.chance, imagePath: 'assets/chance.png'),
 BoardTile(name: 'Нагатинская', type: TileType.property, color: Colors.brown, groupId: 'brown', price: 60, baseRent: 12, houseCost: 50),
-BoardTile(name: 'Налог\n-100', type: TileType.tax, price: 100),
+BoardTile(name: '${tr('Налог', 'Tax')}\n-100', type: TileType.tax, price: 100),
 BoardTile(name: 'Рижская ж/д', type: TileType.property, color: Colors.blue, groupId: 'railroad', price: 200, baseRent: 35),
 BoardTile(name: 'Варшавское ш.', type: TileType.property, color: const Color.fromARGB(255, 246, 122, 238), groupId: 'lightblue', price: 100, baseRent: 18, houseCost: 50),
-BoardTile(name: 'Шанс', type: TileType.chance, imagePath: 'assets/chance.png'),
+BoardTile(name: tr('Шанс', 'Chance'), type: TileType.chance, imagePath: 'assets/chance.png'),
 BoardTile(name: 'Огарева ул.', type: TileType.property, color: const Color.fromARGB(255, 246, 122, 238), groupId: 'lightblue', price: 100, baseRent: 18, houseCost: 50),
 BoardTile(name: 'Парковая ул.', type: TileType.property, color: const Color.fromARGB(255, 246, 122, 238), groupId: 'lightblue', price: 120, baseRent: 22, houseCost: 50),
-BoardTile(name: 'ТЮРЬМА', type: TileType.jail, imagePath: 'assets/jail.png'),
+BoardTile(name: tr('ТЮРЬМА', 'Jail'), type: TileType.jail, imagePath: 'assets/jail.png'),
 BoardTile(name: 'Полянка ул.', type: TileType.property, color: Colors.purple, groupId: 'darkred', price: 140, baseRent: 26, houseCost: 100),
 BoardTile(name: 'Электросеть', type: TileType.property, color: Colors.blueGrey.shade400, groupId: 'utility', price: 150, baseRent: 30),
 BoardTile(name: 'Сретенка ул.', type: TileType.property, color: Colors.purple, groupId: 'darkred', price: 140, baseRent: 26, houseCost: 100),
 BoardTile(name: 'Ростовская', type: TileType.property, color: Colors.purple, groupId: 'darkred', price: 160, baseRent: 30, houseCost: 100),
 BoardTile(name: 'Курская ж/д', type: TileType.property, color: Colors.blue, groupId: 'railroad', price: 200, baseRent: 35),
 BoardTile(name: 'Рязанский пр.', type: TileType.property, color: const Color.fromARGB(255, 116, 26, 26), groupId: 'orange', price: 180, baseRent: 34, houseCost: 100),
-BoardTile(name: 'Шанс', type: TileType.chance, imagePath: 'assets/chance.png'),
+BoardTile(name: tr('Шанс', 'Chance'), type: TileType.chance, imagePath: 'assets/chance.png'),
 BoardTile(name: 'Вавилова ул.', type: TileType.property, color: const Color.fromARGB(255, 116, 26, 26), groupId: 'orange', price: 180, baseRent: 34, houseCost: 100),
 BoardTile(name: 'Рублевское ш.', type: TileType.property, color: const Color.fromARGB(255, 116, 26, 26), groupId: 'orange', price: 200, baseRent: 38, houseCost: 100),
-BoardTile(name: 'ПАРКОВКА', type: TileType.parking),
+BoardTile(name: tr('ПАРКОВКА', 'Parking'), type: TileType.parking),
 BoardTile(name: 'Тверская ул.', type: TileType.property, color: Colors.red, groupId: 'red', price: 220, baseRent: 42, houseCost: 150),
-BoardTile(name: 'Шанс', type: TileType.chance, imagePath: 'assets/chance.png'),
+BoardTile(name: tr('Шанс', 'Chance'), type: TileType.chance, imagePath: 'assets/chance.png'),
 BoardTile(name: 'Пушкинская', type: TileType.property, color: Colors.red, groupId: 'red', price: 220, baseRent: 42, houseCost: 150),
 BoardTile(name: 'Маяковского', type: TileType.property, color: Colors.red, groupId: 'red', price: 240, baseRent: 46, houseCost: 150),
 BoardTile(name: 'Казанская ж/д', type: TileType.property, color: Colors.blue, groupId: 'railroad', price: 200, baseRent: 35),
@@ -623,15 +765,15 @@ BoardTile(name: 'Грузинский вал', type: TileType.property, color: C
 BoardTile(name: 'Новинский б-р', type: TileType.property, color: Colors.yellow.shade700, groupId: 'yellow', price: 260, baseRent: 50, houseCost: 150),
 BoardTile(name: 'Водопровод', type: TileType.property, color: Colors.blueGrey.shade400, groupId: 'utility', price: 150, baseRent: 30),
 BoardTile(name: 'Смоленская', type: TileType.property, color: Colors.yellow.shade700, groupId: 'yellow', price: 280, baseRent: 55, houseCost: 150),
-BoardTile(name: 'В ТЮРЬМУ!', type: TileType.goToJail, imagePath: 'assets/gotojail.png'),
+BoardTile(name: tr('В ТЮРЬМУ', 'Go to Jail'), type: TileType.goToJail, imagePath: 'assets/gotojail.png'),
 BoardTile(name: 'Щусева ул.', type: TileType.property, color: Colors.green.shade700, groupId: 'green', price: 300, baseRent: 60, houseCost: 200),
 BoardTile(name: 'Гоголевский б-р', type: TileType.property, color: Colors.green.shade700, groupId: 'green', price: 300, baseRent: 60, houseCost: 200),
-BoardTile(name: 'Шанс', type: TileType.chance, imagePath: 'assets/chance.png'),
+BoardTile(name: tr('Шанс', 'Chance'), type: TileType.chance, imagePath: 'assets/chance.png'),
 BoardTile(name: 'Кутузовский пр.', type: TileType.property, color: Colors.green.shade700, groupId: 'green', price: 320, baseRent: 65, houseCost: 200),
 BoardTile(name: 'Ленинградская', type: TileType.property, color: Colors.blue, groupId: 'railroad', price: 200, baseRent: 35),
-BoardTile(name: 'Налог\n-150', type: TileType.tax, price: 150),
+BoardTile(name: '${tr('Налог', 'Tax')}\n-150', type: TileType.tax, price: 150),
 BoardTile(name: 'Малая Бронная', type: TileType.property, color: Colors.black87, groupId: 'indigo', price: 350, baseRent: 75, houseCost: 200),
-BoardTile(name: 'Шанс', type: TileType.chance, imagePath: 'assets/chance.png'),
+BoardTile(name: tr('Шанс', 'Chance'), type: TileType.chance, imagePath: 'assets/chance.png'),
 BoardTile(name: 'Арбат', type: TileType.property, color: Colors.black87, groupId: 'indigo', price: 400, baseRent: 90, houseCost: 200),
 ];
 }
@@ -713,7 +855,10 @@ return;
 }
 setState(() => isAnimating = true);
 if (inJail[p]) {
-      _addLog('${_playerName(p)} пропускает ход в тюрьме.');
+  _addLog(tr(
+    '${_playerName(p)} пропускает ход в тюрьме.',
+    '${_playerName(p)} skips a turn in jail.',
+  ));
       setState(() {
         inJail[p] = false;
       });
@@ -732,7 +877,10 @@ dice1 = d1;
 dice2 = d2;
 });
 int steps = d1 + d2;
-    _addLog('${_playerName(p)} выбрасывает $d1 + $d2 = $steps');
+    _addLog(tr(
+      '${_playerName(p)} выбрасывает $d1 + $d2 = $steps',
+      '${_playerName(p)} rolls $d1 + $d2 = $steps',
+    ));
 
     // 1. Фишка 3 раза мигает и подпрыгивает перед началом движения
     for (int b = 0; b < 3; b++) {
@@ -754,7 +902,10 @@ int steps = d1 + d2;
         positions[p] = nextPos;
         if (nextPos == 0) {
           money[p] += 200;
-          _addLog('${_playerName(p)} проходит СТАРТ и получает +200!');
+          _addLog(tr(
+            '${_playerName(p)} проходит СТАРТ и получает +200!',
+            '${_playerName(p)} passes GO and collects +200!',
+          ));
         }
       });
 
@@ -783,9 +934,17 @@ setState(() {
 money[p] -= tile.price;
 tile.owner = p;
 });
-_addLog('${_playerName(p)} покупает «${tile.name}» за ${tile.price}.');
+      _addLog(tr(
+        '${_playerName(p)} покупает «${tile.name}» за ${tile.price}.',
+        '${_playerName(p)} buys "${tile.name}" for ${tile.price}.',
+      ));
+
 if (_hasMonopoly(p, tile.groupId)) {
-_addLog('Монополия! ${_playerName(p)} собирает всю цветовую группу!');
+        _addLog(tr(
+          'Монополия! ${_playerName(p)} собирает всю цветовую группу!',
+          'Monopoly! ${_playerName(p)} completes the entire color group!',
+        ));
+
 }
 bought = true;
 }
@@ -795,7 +954,11 @@ setState(() {
 money[p] -= tile.price;
 tile.owner = p;
 });
-_addLog('${_playerName(p)} купил «${tile.name}» за ${tile.price}.');
+    _addLog(tr(
+      '${_playerName(p)} купил «${tile.name}» за ${tile.price}.',
+      '${_playerName(p)} bought "${tile.name}" for ${tile.price}.',
+    ));
+
 bought = true;
 }
 int startBid = (tile.price * 0.5).round();
@@ -809,18 +972,31 @@ anyoneCanBid = true;
 break;
 }
 }
-      if (!bought && difficulty == BotDifficulty.hard && anyoneCanBid) {
-        _addLog('Отказ от покупки «${tile.name}» — начинается аукцион!');
-        await _runAuctionDialog(tile, p);
-      } else if (!bought && difficulty == BotDifficulty.hard) {
-        _addLog('У игроков недостаточно средств для аукциона за «${tile.name}».');
-      } else if (!bought) {
-        _addLog('${_playerName(p)} пропускает покупку «${tile.name}».');
-      }
+  if (!bought && difficulty == BotDifficulty.hard && anyoneCanBid) {
+    _addLog(tr(
+      'Отказ от покупки «${tile.name}» — начинается аукцион!',
+      'Skipped buying "${tile.name}" — auction starts!',
+    ));
+    await _runAuctionDialog(tile, p);
+  } else if (!bought && difficulty == BotDifficulty.hard) {
+    _addLog(tr(
+      'У игроков недостаточно средств для аукциона за «${tile.name}».',
+      'Players do not have enough funds to auction "${tile.name}".',
+    ));
+  } else if (!bought) {
+    _addLog(tr(
+      '${_playerName(p)} пропускает покупку «${tile.name}».',
+      '${_playerName(p)} skips buying "${tile.name}".',
+    ));
+  }
 
 } else if (tile.owner != p) {
 if (tile.isMortgaged) {
-_addLog('Улица «${tile.name}» заложена — аренда не взимается.');
+    _addLog(tr(
+      'Улица «${tile.name}» заложена — аренда не взимается.',
+      '"${tile.name}" is mortgaged — no rent collected.',
+    ));
+
 } else {
 await SoundFX.alert();
 int owner = tile.owner!;
@@ -829,7 +1005,11 @@ setState(() {
 money[p] -= rent;
 money[owner] += rent;
 });
-_addLog('${_playerName(p)} платит аренду $rent игроку ${_playerName(owner)}.');
+  _addLog(tr(
+    '${_playerName(p)} платит аренду $rent игроку ${_playerName(owner)}.',
+    '${_playerName(p)} pays $rent rent to ${_playerName(owner)}.',
+  ));
+
 }
 }
 } else if (tile.type == TileType.tax) {
@@ -838,7 +1018,11 @@ setState(() {
 money[p] -= tile.price;
 freeParkingPot += tile.price;
 });
-_addLog('${_playerName(p)} платит налог ${tile.price} (фонд Парковки: $freeParkingPot).');
+    _addLog(tr(
+      '${_playerName(p)} платит налог ${tile.price} (фонд Парковки: $freeParkingPot).',
+      '${_playerName(p)} pays ${tile.price} tax (Parking pot: $freeParkingPot).',
+    ));
+
 } else if (tile.type == TileType.parking) {
 if (freeParkingPot > 0) {
 await SoundFX.action();
@@ -847,9 +1031,17 @@ setState(() {
 money[p] += won;
 freeParkingPot = 0;
 });
-_addLog('Джекпот! ${_playerName(p)} забирает призовой фонд Парковки: +$won!');
+      _addLog(tr(
+        'Джекпот! ${_playerName(p)} забирает призовой фонд Парковки: +$won!',
+        'Jackpot! ${_playerName(p)} wins the Parking pot: +$won!',
+      ));
+
 } else {
-_addLog('${_playerName(p)} отдыхает на Парковке (фонд пока пуст).');
+      _addLog(tr(
+        '${_playerName(p)} отдыхает на Парковке (фонд пока пуст).',
+        '${_playerName(p)} rests at Parking (pot is currently empty).',
+      ));
+
 }
 } else if (tile.type == TileType.chance) {
 await _triggerChanceCard(p);
@@ -859,7 +1051,11 @@ setState(() {
 positions[p] = 10;
 inJail[p] = true;
 });
-_addLog('${_playerName(p)} отправляется в тюрьму!');
+    _addLog(tr(
+      '${_playerName(p)} отправляется в тюрьму!',
+      '${_playerName(p)} goes to jail!',
+    ));
+
 }
 if (isBot[p]) {
 _botManageProperties(p);
@@ -874,7 +1070,11 @@ t.houses = 0;
 t.isMortgaged = false;
 }
 });
-_addLog('БАНКРОТСТВО! ${_playerName(p)} выбывает из игры, улицы возвращены в банк.');
+  _addLog(tr(
+    'БАНКРОТСТВО! ${_playerName(p)} выбывает из игры, улицы возвращены в банк.',
+    'BANKRUPTCY! ${_playerName(p)} is out of the game, properties returned to bank.',
+  ));
+
 final alive = [for (int i = 0; i < playerCount; i++) if (!isBankrupt[i]) i];
 if (alive.length <= 1) {
 _showGameOverDialog(alive.isNotEmpty ? alive.first : 0);
@@ -882,7 +1082,11 @@ return;
 }
 } else if (!isBot[p] && money[p] < 0) {
 setState(() => isAnimating = false);
-_addLog('${_playerName(p)}: недостаточно средств! Откройте «Мои улицы», чтобы продать или заложить имущество.');
+    _addLog(tr(
+      '${_playerName(p)}: недостаточно средств! Откройте «Мои улицы», чтобы продать или заложить имущество.',
+      '${_playerName(p)}: insufficient funds! Open "My Properties" to sell or mortgage assets.',
+    ));
+
 return;
 }
 _endTurn();
@@ -901,29 +1105,39 @@ _endTurn();
 Future _triggerChanceCard(int p) async {
     final int moneyBefore = money[p];
 int cardIdx = _rng.nextInt(10);
-String title = 'Карточка «ШАНС»';
+String title = tr('ШАНС!', 'CHANCE!');
 String description = '';
 bool isPositive = true;
 int? moveToIndex;
 bool passStartBonus = false;
 switch (cardIdx) {
 case 0:
-description = 'Отправляйтесь на поле «СТАРТ» и получите +200!';
+description = tr('Отправляйтесь на поле «СТАРТ» и получите +200!', 'Advance to "GO" and collect +200!');
 moveToIndex = 0;
 passStartBonus = true;
 break;
 case 1:
-description = 'Поездка на «Арбат»! Если улица свободна — можете её купить, если занята — заплатите аренду.';
-moveToIndex = 39;
+        description = tr(
+          'Отправляйтесь на случайное поле! Если это поле свободно — можете его купить, если занято — заплатите аренду.',
+          'Advance to a random space! If this space is unowned, you may buy it; if owned, pay rent.',
+        );
+_rng.nextInt(40);
 passStartBonus = true;
 break;
 case 2:
-description = 'Отправляйтесь на «Тверскую ул.». Если пройдёте через «СТАРТ», получите +200.';
-moveToIndex = 21;
+        description = tr(
+          'Отправляйтесь на случайное поле. Если пройдёте через «СТАРТ», получите +200.',
+          'Advance to a random space. If you pass "GO", collect +200.',
+        );
+
+_rng.nextInt(40);
 passStartBonus = true;
 break;
 case 3:
-description = 'Дорожные работы: вернитесь на 3 клетки назад!';
+description = tr(
+      'Дорожные работы: вернитесь на 3 клетки назад!',
+      'Road works: go back 3 spaces!',
+    );
 moveToIndex = (positions[p] - 3 + 40) % 40;
 passStartBonus = false;
 isPositive = false;
@@ -940,26 +1154,46 @@ housesCount += t.houses;
 }
 int repairCost = housesCount * 25 + hotelsCount * 100;
 if (repairCost > 0) {
-description = 'Капитальный ремонт недвижимости: заплатите по 25 за каждый дом ($housesCount шт.) и по 100 за отель ($hotelsCount шт.). Итого: -$repairCost.';
+      description = tr(
+        'Капитальный ремонт недвижимости: заплатите по 25 за каждый дом ($housesCount шт.) и по 100 за отель ($hotelsCount шт.) = -$repairCost.',
+        'General property repairs: pay 25 for each house ($housesCount) and 100 for each hotel ($hotelsCount) = -$repairCost.',
+      );
+
 setState(() {
 money[p] -= repairCost;
 freeParkingPot += repairCost;
 });
 isPositive = false;
 } else {
-description = 'Капитальный ремонт недвижимости: у вас нет домов и отелей, платить ничего не нужно!';
+      description = tr(
+        'Капитальный ремонт недвижимости: у вас нет домов и отелей, платить ничего не нужно!',
+        'General property repairs: you have no houses or hotels, pay nothing!',
+      );
+
 }
 break;
 case 5:
-description = 'Банк выплачивает вам дивиденды по акциям: +150.';
+    description = tr(
+      'Банк выплачивает вам дивиденды по акциям: +150.',
+      'Bank pays you dividend of +150.',
+    );
+
 setState(() => money[p] += 150);
 break;
 case 6:
-description = 'Вы выиграли городской конкурс благоустройства! Получите приз +100.';
+    description = tr(
+      'Вы выиграли городской конкурс благоустройства! Получите приз +100.',
+      'You have won a city beautification contest! Collect +100.',
+    );
+
 setState(() => money[p] += 100);
 break;
 case 7:
-description = 'Штраф за нарушение правил парковки: заплатите -75.';
+    description = tr(
+      'Штраф за нарушение правил парковки: заплатите -75.',
+      'Parking fine: pay -75.',
+    );
+
 setState(() {
 money[p] -= 75;
 freeParkingPot += 75;
@@ -967,7 +1201,11 @@ freeParkingPot += 75;
 isPositive = false;
 break;
 case 8:
-description = 'Оплата медицинских услуг: заплатите -100.';
+    description = tr(
+      'Оплата медицинских услуг: заплатите -100.',
+      'Doctor’s fees: pay -100.',
+    );
+
 setState(() {
 money[p] -= 100;
 freeParkingPot += 100;
@@ -975,7 +1213,11 @@ freeParkingPot += 100;
 isPositive = false;
 break;
 case 9:
-description = 'Арест за финансовые махинации! Вы отправляетесь прямо в Тюрьму без прохождения Старта.';
+      description = tr(
+        'Арест за финансовые махинации! Вы отправляетесь прямо в Тюрьму без прохождения Старта.',
+        'Arrested for financial fraud! Go directly to Jail without passing GO.',
+      );
+
 isPositive = false;
 break;
 }
@@ -989,7 +1231,8 @@ break;
     } else {
       await SoundFX.sadTrombone();
     }
-    _addLog('Шанс (${_playerName(p)}): $description');
+        _addLog('${tr('Шанс', 'Chance')} (${_playerName(p)}): $description');
+
     if (!mounted) return;
     await showDialog(
       context: context,
@@ -1005,14 +1248,16 @@ Text(title, style: const TextStyle(color: Colors.orangeAccent, fontSize: 18)),
 ],
 ),
 content: Text(
-'Игрок: ${_playerName(p)}\n\n$description',
+'${tr('Игрок', 'Player')}: ${_playerName(p)}\n\n$description',
+
 style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.3),
 ),
 actions: [
 ElevatedButton(
 onPressed: () => Navigator.pop(ctx),
 style: ElevatedButton.styleFrom(backgroundColor: Colors.orange.shade800, foregroundColor: Colors.white),
-child: const Text('Принять'),
+  child: Text(tr('Принять', 'Accept')),
+
 ),
 ],
       ), // AlertDialog
@@ -1029,7 +1274,11 @@ int oldPos = positions[p];
 setState(() {
 if (passStartBonus && moveToIndex! <= oldPos && moveToIndex != oldPos) {
 money[p] += 200;
-_addLog('${_playerName(p)} получает +200 за прохождение Старта!');
+        _addLog(tr(
+          '${_playerName(p)} получает +200 за прохождение Старта!',
+          '${_playerName(p)} collects +200 for passing GO!',
+        ));
+
 }
 positions[p] = moveToIndex!;
 });
@@ -1055,7 +1304,11 @@ maxB = money[bIdx] - botReserve;
 return maxB;
 }
 int bidder = starterPlayer;
-String statusText = 'Стартовая цена аукциона: $currentBid.';
+    String statusText = tr(
+      'Стартовая цена аукциона: $currentBid.',
+      'Starting auction bid: $currentBid.',
+    );
+
 int? findNextActive(int fromIdx) {
 for (int step = 1; step <= playerCount; step++) {
 int cand = (fromIdx + step) % playerCount;
@@ -1089,10 +1342,18 @@ int needed = highestBidder == null ? currentBid : currentBid + 10;
 if (needed <= getBotMaxBid(bidder) && money[bidder] >= needed) {
 currentBid = needed;
 highestBidder = bidder;
-statusText = '${_playerName(bidder)} делает ставку $currentBid.';
+statusText = tr(
+  '${_playerName(bidder)} делает ставку $currentBid.',
+  '${_playerName(bidder)} bids $currentBid.',
+);
+
 } else {
 passed[bidder] = true;
-statusText = '${_playerName(bidder)} пасует.';
+statusText = tr(
+  '${_playerName(bidder)} пасует.',
+  '${_playerName(bidder)} passes.',
+);
+
 }
 int? nxt = findNextActive(bidder);
 if (nxt == null) return;
@@ -1118,7 +1379,11 @@ if (money[bidder] < minRequiredBid) return;
 SoundFX.step();
 currentBid = minRequiredBid;
 highestBidder = bidder;
-statusText = '${_playerName(bidder)} ставит $currentBid.';
+statusText = tr(
+  '${_playerName(bidder)} ставит $currentBid.',
+  '${_playerName(bidder)} bids $currentBid.',
+);
+
 int? nxt = findNextActive(bidder);
 if (nxt != null) {
 bidder = nxt;
@@ -1129,7 +1394,11 @@ setDialogState(() {});
 void humanPass() {
 SoundFX.alert();
 passed[bidder] = true;
-statusText = '${_playerName(bidder)} пасует.';
+statusText = tr(
+  '${_playerName(bidder)} пасует.',
+  '${_playerName(bidder)} passes.',
+);
+
 int? nxt = findNextActive(bidder);
 if (nxt != null) {
 bidder = nxt;
@@ -1144,7 +1413,7 @@ children: [
 const Icon(Icons.gavel_rounded, color: Colors.amberAccent),
 const SizedBox(width: 10),
 Expanded(
-child: Text('Аукцион: ${tile.name}', style: const TextStyle(color: Colors.white, fontSize: 18)),
+child: Text('${tr('АУКЦИОН', 'AUCTION')}: ${tile.name}', style: const TextStyle(color: Colors.white, fontSize: 18)),
 ),
 ],
 ),
@@ -1154,7 +1423,7 @@ child: Column(
 mainAxisSize: MainAxisSize.min,
 crossAxisAlignment: CrossAxisAlignment.stretch,
 children: [
-Text('Номинал: ${tile.price} | Базовая аренда: ${tile.baseRent}', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+Text('${tr('Номинал', 'Price')}: ${tile.price} | ${tr('Базовая аренда', 'Base rent')}: ${tile.baseRent}', style: const TextStyle(color: Colors.white70, fontSize: 13)),
 const SizedBox(height: 12),
 Container(
 padding: const EdgeInsets.all(12),
@@ -1166,20 +1435,24 @@ border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.5)),
 child: Column(
 children: [
 Text(
-highestBidder == null ? 'Стартовая цена: $currentBid' : 'Текущая ставка: $currentBid',
+highestBidder == null
+    ? '${tr('Стартовая цена', 'Starting bid')}: $currentBid'
+    : '${tr('Текущая ставка', 'Current bid')}: $currentBid',
+
 style: const TextStyle(color: Colors.amberAccent, fontSize: 20, fontWeight: FontWeight.bold),
 ),
 const SizedBox(height: 4),
 Text(
 highestBidder == null
-? 'Ставок пока нет'
-: 'Лидирует: ${_playerName(highestBidder!)}',
+? tr('Ставок пока нет', 'No bids yet')
+: '${tr('Лидирует', 'Leader')}: ${_playerName(highestBidder!)}',
 style: const TextStyle(color: Colors.white, fontSize: 14),
 ),
 if (!done) ...[
 const SizedBox(height: 6),
 Text(
-'Сейчас решает: ${_playerName(bidder)} (баланс: ${money[bidder]})',
+'${tr('Сейчас решает', 'Current bidder')}: ${_playerName(bidder)} (${tr('баланс', 'balance')}: ${money[bidder]})',
+
 style: TextStyle(color: _colorOf(bidder), fontWeight: FontWeight.bold, fontSize: 13),
 ),
 ],
@@ -1201,25 +1474,34 @@ setState(() {
 tile.owner = highestBidder;
 money[highestBidder!] -= currentBid;
 });
-_addLog('Аукцион: ${_playerName(highestBidder!)} выиграл «${tile.name}» за $currentBid.');
+_addLog(tr(
+  '${_playerName(highestBidder!)} выигрывает аукцион за «${tile.name}» по цене $currentBid!',
+  '${_playerName(highestBidder!)} wins the auction for "${tile.name}" at $currentBid!',
+));
+
 } else {
-_addLog('Аукцион по «${tile.name}» не состоялся — все спасовали.');
+_addLog(tr(
+  'Аукцион по «${tile.name}» не состоялся — все спасовали.',
+  'Auction for "${tile.name}" failed — everyone passed.',
+));
+
 }
 Navigator.pop(ctx);
 },
 style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade600, foregroundColor: Colors.white),
-child: const Text('Завершить аукцион'),
+child: Text(tr('Завершить аукцион', 'Finish Auction')),
+
 ),
 ]
 : [
 TextButton(
 onPressed: humanPass,
-child: const Text('Пас', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+child: Text(tr('Пас', 'Pass'), style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
 ),
 ElevatedButton(
 onPressed: money[bidder] >= minRequiredBid ? humanBid : null,
 style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade700, foregroundColor: Colors.white),
-child: Text(highestBidder == null ? 'Ставка $currentBid' : '+10 ($minRequiredBid)'),
+child: Text(highestBidder == null ? '${tr('Ставка', 'Bid')} $currentBid' : '+10 ($minRequiredBid)'),
 ),
 ],
 );
@@ -1236,7 +1518,11 @@ setState(() {
 t.houses--;
 money[botIdx] += (t.houseCost ~/ 2);
 });
-_addLog('${_playerName(botIdx)} продал филиал на «${t.name}».');
+_addLog(tr(
+  '${_playerName(botIdx)} продал дом на «${t.name}».',
+  '${_playerName(botIdx)} sold a house on "${t.name}".',
+));
+
 continue;
 }
 final unmortgaged = board
@@ -1251,7 +1537,11 @@ setState(() {
 t.isMortgaged = true;
 money[botIdx] += (t.price ~/ 2);
 });
-_addLog('${_playerName(botIdx)} заложил «${t.name}».');
+_addLog(tr(
+  '${_playerName(botIdx)} заложил «${t.name}».',
+  '${_playerName(botIdx)} mortgaged "${t.name}".',
+));
+
 continue;
 }
 break;
@@ -1263,7 +1553,11 @@ setState(() {
 t.houses++;
 money[botIdx] -= t.houseCost;
 });
-_addLog('${_playerName(botIdx)} построил ${t.houses == 5 ? "ОТЕЛЬ" : "дом"} на «${t.name}»!');
+_addLog(tr(
+  '${_playerName(botIdx)} построил ${t.houses == 5 ? "ОТЕЛЬ" : "дом"} на «${t.name}»!',
+  '${_playerName(botIdx)} built a ${t.houses == 5 ? "HOTEL" : "house"} on "${t.name}"!',
+));
+
 break;
 }
 }
@@ -1292,21 +1586,21 @@ Future.delayed(const Duration(milliseconds: 700), _takeTurn);
           context: context,
           barrierDismissible: false,
           builder: (ctx) => AlertDialog(
-            title: Text('${_playerName(p)}: купить ${tile.name}?'),
+            title: Text('${_playerName(p)}: ${tr('купить', 'buy')} ${tile.name}?'),
             content: Text(
-              'Цена: ${tile.price}\nБазовая аренда: ${tile.baseRent}\n'
-              '${tile.canBuildHouses ? "Цена дома: ${tile.houseCost}\n" : ""}'
-              'Ваш баланс: ${money[p]}'
-              '${isHard ? "\n\n(При нажатии «Пропустить» улица уйдёт на аукцион)" : ""}',
+              '${tr('Цена', 'Price')}: ${tile.price} | ${tr('Базовая аренда', 'Base rent')}: ${tile.baseRent}\n'
+              '${tile.canBuildHouses ? "${tr('Цена дома', 'House cost')}: ${tile.houseCost}\n" : ""}'
+              '${tr('Ваш баланс', 'Your balance')}: ${money[p]}'
+              '${isHard ? "\n\n${tr('(При нажатии «Пропустить» улица уйдёт на аукцион)', '(Clicking "Skip" puts the property up for auction)')}" : ""}',
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: Text(isHard ? 'Пропустить (Аукцион)' : 'Пропустить'),
+                child: Text(isHard ? tr('Пропустить (Аукцион)', 'Skip (Auction)') : tr('Пропустить', 'Skip')),
               ),
               ElevatedButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Купить'),
+                child: Text(tr('Купить', 'Buy')),
               ),
             ],
           ),
@@ -1316,7 +1610,7 @@ Future.delayed(const Duration(milliseconds: 700), _takeTurn);
 void _showTileInfo(BoardTile tile) {
 if (tile.type != TileType.property) return;
 SoundFX.step();
-String ownerText = tile.owner == null ? 'Свободна' : _playerName(tile.owner!);
+String ownerText = tile.owner == null ? tr('Свободна', 'Unowned') : _playerName(tile.owner!);
 int currentRent = tile.owner == null ? tile.baseRent : _calculateRent(tile);
 showDialog(
 context: context,
@@ -1329,14 +1623,14 @@ Expanded(child: Text(tile.name)),
 ],
 ),
 content: Text(
-'Цена покупки: ${tile.price}\n'
-'Текущая аренда: $currentRent\n'
-'${tile.canBuildHouses ? "Стоимость филиала: ${tile.houseCost}\nФилиалов: ${tile.houses == 5 ? "Отель" : "${tile.houses} шт."}\n" : ""}'
-'Статус: ${tile.isMortgaged ? "Заложена" : "Активна"}\n'
-'Владелец: $ownerText',
+    '${tr('Цена покупки', 'Purchase price')}: ${tile.price}\n'
+    '${tr('Текущая аренда', 'Current rent')}: $currentRent\n'
+    '${tile.canBuildHouses ? "${tr('Стоимость филиала', 'Branch cost')}: ${tile.houseCost}\n${tr('Филиалов', 'Branches')}: ${tile.houses == 5 ? tr("Отель", "Hotel") : "${tile.houses}"}\n" : ""}'
+    '${tr('Статус', 'Status')}: ${tile.isMortgaged ? tr("Заложена", "Mortgaged") : tr("Активна", "Active")}\n'
+    '${tr('Владелец', 'Owner')}: $ownerText',
 ),
 actions: [
-TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Закрыть')),
+  TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Закрыть', 'Close'))),
 ],
 ),
 );
@@ -1353,7 +1647,7 @@ List partnerAvailable = board.where((t) => t.owner == partner && t.houses == 0).
 BoardTile? selectedMyTile = myAvailable.isNotEmpty ? myAvailable.first : null;
 BoardTile? selectedPartnerTile = partnerAvailable.isNotEmpty ? partnerAvailable.first : null;
 int cashOffer = 0;
-String statusMessage = 'Выберите улицы для обмена и размер доплаты.';
+String statusMessage = tr('Выберите улицы для обмена и размер доплаты.', 'Select properties to trade and cash offer.');
 showDialog(
 context: context,
 builder: (ctx) => StatefulBuilder(
@@ -1375,7 +1669,7 @@ wantedValue = (wantedValue * 2.5).round();
 }
 return AlertDialog(
 backgroundColor: Colors.blueGrey.shade900,
-title: Text('Сделка (${_playerName(initiator)})', style: const TextStyle(color: Colors.white, fontSize: 18)),
+title: Text('${tr('Сделка', 'Trade')} (${_playerName(initiator)})', style: const TextStyle(color: Colors.white, fontSize: 18)),
 content: SizedBox(
 width: 500,
 child: Column(
@@ -1383,7 +1677,7 @@ mainAxisSize: MainAxisSize.min,
 crossAxisAlignment: CrossAxisAlignment.stretch,
 children: [
 if (partners.length > 1) ...[
-const Text('С кем заключаем сделку:', style: TextStyle(color: Colors.white70, fontSize: 13)),
+Text(tr('С кем заключаем сделку:', 'Trade partner:'), style: const TextStyle(color: Colors.white70, fontSize: 13)),
 const SizedBox(height: 6),
 DropdownButtonFormField(
 initialValue: partner,
@@ -1398,7 +1692,7 @@ contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
 items: partners
 .map((pIdx) => DropdownMenuItem(
 value: pIdx,
-child: Text('${_playerName(pIdx)} (${isBot[pIdx] ? "Бот" : "Игрок"}, баланс: ${money[pIdx]})'),
+child: Text('${_playerName(pIdx)} (${isBot[pIdx] ? tr("Бот", "Bot") : tr("Игрок", "Human")}, ${tr("баланс", "balance")}: ${money[pIdx]})'),
 ))
 .toList(),
 onChanged: (val) {
@@ -1412,7 +1706,7 @@ selectedPartnerTile = partnerAvailable.isNotEmpty ? partnerAvailable.first : nul
 ),
 const SizedBox(height: 12),
 ],
-Text('Вы отдаёте улицу:', style: TextStyle(color: _colorOf(initiator), fontWeight: FontWeight.bold, fontSize: 13)),
+Text('${tr('Вы отдаёте улицу', 'You offer property')} (${_playerName(initiator)}):', style: const TextStyle(color: Colors.white70, fontSize: 13)),
 const SizedBox(height: 6),
 DropdownButtonFormField<BoardTile?>(
 initialValue: selectedMyTile,
@@ -1425,11 +1719,11 @@ border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
 ),
 items: [
-const DropdownMenuItem<BoardTile?>(value: null, child: Text('— Без улицы (только деньги) —')),
+DropdownMenuItem<BoardTile?>(value: null, child: Text(tr('— Без улицы (только деньги) —', '— No property (cash only) —'))),
 ...myAvailable.map(
 (t) => DropdownMenuItem<BoardTile?>(
 value: t,
-child: Text('${t.name} (Цена: ${t.price}${t.isMortgaged ? ", залог" : ""})'),
+child: Text('${t.name} (${tr('Цена', 'Price')}: ${t.price}${t.isMortgaged ? ", ${tr('залог', 'mortgaged')}" : ""})'),
 ),
 ),
 ],
@@ -1437,7 +1731,7 @@ onChanged: (val) => setDialogState(() => selectedMyTile = val),
 ),
 const SizedBox(height: 14),
 Text(
-'Вы хотите получить от ${_playerName(partner)}:',
+'${tr('Вы хотите получить от', 'You want from')} ${_playerName(partner)}:',
 style: TextStyle(color: _colorOf(partner), fontWeight: FontWeight.bold, fontSize: 13),
 ),
 const SizedBox(height: 6),
@@ -1452,11 +1746,11 @@ border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
 ),
 items: [
-const DropdownMenuItem<BoardTile?>(value: null, child: Text('— Без улицы (продать свою за деньги) —')),
+DropdownMenuItem<BoardTile?>(value: null, child: Text(tr('— Без улицы (продать свою за деньги) —', '— No property (sell yours for cash) —'))),
 ...partnerAvailable.map(
 (t) => DropdownMenuItem<BoardTile?>(
 value: t,
-child: Text('${t.name} (Цена: ${t.price}${t.isMortgaged ? ", залог" : ""})'),
+child: Text('${t.name} (${tr("Цена", "Price")}: ${t.price}${t.isMortgaged ? ", ${tr("залог", "mortgaged")}" : ""})'),
 ),
 ),
 ],
@@ -1467,7 +1761,7 @@ Row(
 mainAxisAlignment: MainAxisAlignment.spaceBetween,
 children: [
 Text(
-cashOffer >= 0 ? 'Ваша доплата: +$cashOffer' : 'Запрос денег: ${cashOffer.abs()}',
+cashOffer >= 0 ? '${tr("Ваша доплата", "Your cash offer")}: +$cashOffer' : '${tr("Запрос денег", "Cash requested")}: ${cashOffer.abs()}',
 style: const TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold, fontSize: 14),
 ),
 Row(
@@ -1498,8 +1792,9 @@ child: Text(statusMessage, style: const TextStyle(color: Colors.white70, fontSiz
 ),
 actions: [
 TextButton(
-onPressed: () => Navigator.pop(ctx),
-child: const Text('Отмена', style: TextStyle(color: Colors.white70)),
+  onPressed: () => Navigator.pop(ctx),
+  child: Text(tr('Отмена', 'Cancel'),
+  style: const TextStyle(color: Colors.white70)),
 ),
 ElevatedButton.icon(
 onPressed: (selectedMyTile == null && selectedPartnerTile == null)
@@ -1507,12 +1802,12 @@ onPressed: (selectedMyTile == null && selectedPartnerTile == null)
 : () {
 if (cashOffer > money[initiator]) {
 SoundFX.alert();
-setDialogState(() => statusMessage = 'У вас недостаточно денег для такой доплаты.');
+setDialogState(() => statusMessage = tr('У вас недостаточно денег для такой доплаты.', 'You do not have enough cash for this offer.'));
 return;
 }
 if (cashOffer < 0 && cashOffer.abs() > money[partner]) {
 SoundFX.alert();
-setDialogState(() => statusMessage = 'У ${_playerName(partner)} нет столько наличных (${money[partner]}).');
+setDialogState(() => statusMessage = tr('У ${_playerName(partner)} нет столько наличных (${money[partner]}).', '${_playerName(partner)} does not have enough cash (${money[partner]}).'));
 return;
 }
 if (!isBot[partner] || myOfferValue >= wantedValue) {
@@ -1524,7 +1819,7 @@ money[initiator] -= cashOffer;
 money[partner] += cashOffer;
 });
 _addLog(
-'Сделка (${_playerName(initiator)} ↔ ${_playerName(partner)}): ${selectedMyTile?.name ?? "деньги"} ↔ ${selectedPartnerTile?.name ?? "деньги"}.',
+'${tr('Сделка', 'Trade')} (${_playerName(initiator)} ↔ ${_playerName(partner)}): ${selectedMyTile?.name ?? tr("деньги", "cash")} ↔ ${selectedPartnerTile?.name ?? tr("деньги", "cash")}${cashOffer != 0 ? " (${tr("доплата", "cash")}: $cashOffer)" : ""}',
 );
 Navigator.pop(ctx);
 } else {
@@ -1532,12 +1827,12 @@ SoundFX.alert();
 int diff = wantedValue - myOfferValue;
 setDialogState(() {
 statusMessage =
-'${_playerName(partner)} отклонил сделку: предложение невыгодно (увеличьте доплату примерно на $diff).';
+tr('${_playerName(partner)} отклонил сделку: предложение невыгодно (увеличьте доплату примерно на $diff).', '${_playerName(partner)} declined the trade: unfair offer (increase cash by about $diff).');
 });
 }
 },
 icon: const Icon(Icons.handshake),
-label: Text(isBot[partner] ? 'Предложить боту' : 'Подтвердить обмен'),
+label: Text(isBot[partner] ? tr('Предложить игроку', 'Propose to Player') : tr('Подтвердить обмен', 'Confirm Trade')),
 style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade600, foregroundColor: Colors.white),
 ),
 ],
@@ -1558,22 +1853,30 @@ backgroundColor: Colors.blueGrey.shade900,
 title: Row(
 mainAxisAlignment: MainAxisAlignment.spaceBetween,
 children: [
-Text('Улицы: ${_playerName(ownerIdx)}', style: const TextStyle(color: Colors.white, fontSize: 18)),
-Text(
-'Баланс: ${money[ownerIdx]}',
-style: TextStyle(
-color: money[ownerIdx] < 0 ? Colors.redAccent : _colorOf(ownerIdx),
-fontWeight: FontWeight.bold,
-fontSize: 16,
-),
-),
+  Text(
+    '${tr('Улицы', 'Properties')}: ${_playerName(ownerIdx)}',
+    style: const TextStyle(color: Colors.white, fontSize: 18)
+  ),
+  Text(
+    '${tr('Баланс', 'Balance')}: ${money[ownerIdx]}',
+    style: TextStyle(
+      color: money[ownerIdx] < 0 ? Colors.redAccent : _colorOf(ownerIdx),
+      fontWeight: FontWeight.bold,
+      fontSize: 16,
+    ),
+  ),
 ],
 ),
 content: SizedBox(
 width: 560,
 height: 440,
 child: myProps.isEmpty
-? const Center(child: Text('У вас пока нет купленных улиц.', style: TextStyle(color: Colors.white70)))
+? Center(
+    child: Text(
+      tr('У вас пока нет купленных улиц.', 'You do not own any properties yet.'),
+      style: const TextStyle(color: Colors.white70)
+    )
+  )
 : ListView.builder(
 itemCount: myProps.length,
 itemBuilder: (context, idx) {
@@ -1609,7 +1912,7 @@ decoration: BoxDecoration(color: tile.color, borderRadius: BorderRadius.circular
 const SizedBox(width: 8),
 Expanded(
 child: Text(
-'${tile.name} ${tile.isMortgaged ? "[ЗАЛОЖЕНА]" : ""}',
+'${tile.name} ${tile.isMortgaged ? "[${tr('ЗАЛОЖЕНА', 'MORTGAGED')}]" : ""}',
 style: TextStyle(
 color: tile.isMortgaged ? Colors.orangeAccent : Colors.white,
 fontWeight: FontWeight.bold,
@@ -1618,7 +1921,7 @@ fontSize: 15,
 ),
 ),
 Text(
-'Аренда: ${_calculateRent(tile)}',
+'${tr('Аренда', 'Rent')}: ${_calculateRent(tile)}',
 style: const TextStyle(color: Colors.white70, fontSize: 13),
 ),
 ],
@@ -1631,9 +1934,9 @@ Expanded(
 child: Text(
 tile.canBuildHouses
 ? (hasMono
-? 'Монополия! Филиалов: tile.houses == 5 ? "Отель" : "{tile.houses}/4"}'
-: 'Соберите весь цвет для домов')
-: 'Спец. объект',
+? '${tr('Монополия! Филиалов', 'Monopoly! Branches')}: ${tile.houses == 5 ? tr("Отель", "Hotel") : "${tile.houses}/4"}'
+: tr('Соберите весь цвет для домов', 'Collect full color set for houses'))
+: tr('Спец. объект', 'Special property'),
 style: TextStyle(
 color: hasMono ? Colors.greenAccent : Colors.white54,
 fontSize: 12,
@@ -1655,7 +1958,10 @@ money[ownerIdx] -= tile.houseCost;
 });
 setDialogState(() {});
 _addLog(
-'${_playerName(ownerIdx)} построил tile.houses == 5 ? "ОТЕЛЬ" : "дом" на «{tile.name}».');
+tr(
+  '${_playerName(ownerIdx)} построил ${tile.houses == 5 ? "ОТЕЛЬ" : "дом"} на «${tile.name}».',
+  '${_playerName(ownerIdx)} built a ${tile.houses == 5 ? "HOTEL" : "house"} on "${tile.name}".',
+));
 }
 : null,
 style: ElevatedButton.styleFrom(
@@ -1664,7 +1970,7 @@ foregroundColor: Colors.white,
 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
 ),
 child: Text(
-tile.houses == 4 ? 'Отель (-tile.houseCost)' : '+Дом (-{tile.houseCost})',
+tile.houses == 4 ? '${tr('Отель', 'Hotel')} (-${tile.houseCost})' : '+${tr('Дом', 'House')} (-${tile.houseCost})',
 style: const TextStyle(fontSize: 12),
 ),
 ),
@@ -1677,13 +1983,16 @@ tile.houses--;
 money[ownerIdx] += (tile.houseCost ~/ 2);
 });
 setDialogState(() {});
-_addLog('${_playerName(ownerIdx)} продал филиал на «tile.name» (+{tile.houseCost ~/ 2}).');
+_addLog(tr(
+  '${_playerName(ownerIdx)} продал филиал на «${tile.name}» (+${tile.houseCost ~/ 2}).',
+  '${_playerName(ownerIdx)} sold a branch on "${tile.name}" (+${tile.houseCost ~/ 2}).',
+));
 },
 style: OutlinedButton.styleFrom(
 foregroundColor: Colors.amberAccent,
 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
 ),
-child: Text('-Дом (+${tile.houseCost ~/ 2})', style: const TextStyle(fontSize: 12)),
+child: Text('-${tr('Дом', 'House')} (+${tile.houseCost ~/ 2})', style: const TextStyle(fontSize: 12)),
 ),
 if (canMortgage)
 OutlinedButton(
@@ -1694,13 +2003,16 @@ tile.isMortgaged = true;
 money[ownerIdx] += (tile.price ~/ 2);
 });
 setDialogState(() {});
-_addLog('${_playerName(ownerIdx)} заложил «tile.name» (+{tile.price ~/ 2}).');
+_addLog(tr(
+  '${_playerName(ownerIdx)} заложил «${tile.name}» (+${tile.price ~/ 2}).',
+  '${_playerName(ownerIdx)} mortgaged "${tile.name}" (+${tile.price ~/ 2}).',
+));
 },
 style: OutlinedButton.styleFrom(
 foregroundColor: Colors.orangeAccent,
 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
 ),
-child: Text('Заложить (+${tile.price ~/ 2})', style: const TextStyle(fontSize: 12)),
+child: Text('${tr('Заложить', 'Mortgage')} (+${tile.price ~/ 2})', style: const TextStyle(fontSize: 12)),
 ),
 if (tile.isMortgaged)
 ElevatedButton(
@@ -1712,7 +2024,10 @@ tile.isMortgaged = false;
 money[ownerIdx] -= redeemCost;
 });
 setDialogState(() {});
-_addLog('${_playerName(ownerIdx)} выкупил «tile.name» за redeemCost.');
+_addLog(tr(
+  '${_playerName(ownerIdx)} выкупил «${tile.name}» за $redeemCost.',
+  '${_playerName(ownerIdx)} redeemed "${tile.name}" for $redeemCost.',
+));
 }
 : null,
 style: ElevatedButton.styleFrom(
@@ -1720,7 +2035,7 @@ backgroundColor: Colors.teal,
 foregroundColor: Colors.white,
 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
 ),
-child: Text('Выкупить (-$redeemCost)', style: const TextStyle(fontSize: 12)),
+child: Text('${tr('Выкупить', 'Redeem')} (-$redeemCost)', style: const TextStyle(fontSize: 12)),
 ),
 if (canSellTile)
 OutlinedButton(
@@ -1733,14 +2048,17 @@ money[ownerIdx] += sellPrice;
 });
 setDialogState(() {});
 _addLog(
-'${_playerName(ownerIdx)} продал «tile.name» в банк за +sellPrice. Улица свободна!');
+tr(
+  '${_playerName(ownerIdx)} продал «${tile.name}» в банк за +$sellPrice. Улица свободна!',
+  '${_playerName(ownerIdx)} sold "${tile.name}" to the bank for +$sellPrice. Property is unowned!',
+));
 },
 style: OutlinedButton.styleFrom(
 foregroundColor: Colors.redAccent,
 side: const BorderSide(color: Colors.redAccent),
 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
 ),
-child: Text('Продать в банк (+$sellPrice)', style: const TextStyle(fontSize: 12)),
+child: Text('${tr('Продать в банк', 'Sell to bank')} (+$sellPrice)', style: const TextStyle(fontSize: 12)),
 ),
 ],
 ),
@@ -1761,7 +2079,7 @@ if (currentPlayer == ownerIdx && money[ownerIdx] >= 0 && !isAnimating) {
 setState(() {});
 }
 },
-child: const Text('Готово'),
+      child: Text(tr('Готово', 'Done')),
 ),
 ],
 );
@@ -1775,9 +2093,9 @@ context: context,
 barrierDismissible: false,
 builder: (ctx) => AlertDialog(
 backgroundColor: Colors.blueGrey.shade900,
-title: const Text('Игра окончена', style: TextStyle(color: Colors.white)),
+      title: Text(tr('Игра окончена', 'Game Over'), style: const TextStyle(color: Colors.white)),
 content: Text(
-'Победитель: ${_playerName(winnerIdx)}!',
+      '${tr('Победитель', 'Winner')}: ${_playerName(winnerIdx)}!',
 style: TextStyle(color: _colorOf(winnerIdx), fontSize: 18, fontWeight: FontWeight.bold),
 ),
 actions: [
@@ -1786,7 +2104,7 @@ onPressed: () {
 Navigator.pop(ctx);
 _confirmNewGameDialog(isInitial: true);
 },
-child: const Text('Новая партия'),
+      child: Text(tr('Новая партия', 'New Game')),
 )
 ],
 ),
@@ -1798,14 +2116,14 @@ child: const Text('Новая партия'),
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: Colors.blueGrey.shade900,
-        title: const Row(
+        title: Row(
           children: [
             Icon(Icons.menu_book_rounded, color: Colors.amberAccent, size: 26),
             SizedBox(width: 10),
             Expanded(
               child: Text(
-                'Правила и подсказки',
-                style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                tr('Правила и подсказки', 'Rules & Tips'),
+                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
               ),
             ),
           ],
@@ -1818,37 +2136,63 @@ child: const Text('Новая партия'),
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _ruleSection(
-                  '🎯 Цель игры',
-                  'Покупайте улицы, собирайте цветовые монополии, стройте дома и отели, чтобы обанкротить соперников и остаться единственным игроком с капиталом.',
+                  tr('🎯 Цель игры', '🎯 Objective'),
+                  tr(
+                    'Покупайте улицы, собирайте цветовые монополии, стройте дома и отели, чтобы обанкротить соперников и остаться последним игроком с капиталом.',
+                    'Buy properties, complete color monopolies, and build houses and hotels to bankrupt opponents and become the last player standing.',
+                  ),
                 ),
                 _ruleSection(
-                  '🏁 Старт и перемещение',
-                  '• За каждый проход через клетку «СТАРТ» вы получаете +200.\n'
-                  '• Нажмите на любую клетку доски, чтобы посмотреть её цену, текущую аренду и владельца.',
+                  tr('🏁 Старт и перемещение', '🏁 Start & Movement'),
+                  tr(
+                    '• За каждый проход через клетку «СТАРТ» вы получаете +200.\n'
+                    '• Нажмите на любую клетку доски, чтобы посмотреть её цену, текущую аренду и владельца.',
+                    '• Collect +200 every time you pass or land on "GO".\n'
+                    '• Tap any tile on the board to view its price, current rent, and owner.',
+                  ),
                 ),
                 _ruleSection(
-                '🔨 Покупка и аукцион (шаг +10)',
-                '• Встав на свободную улицу, вы можете купить её по номиналу или отказаться.\n'
-                '• На уровне «Новичок» при отказе улица просто остаётся свободной.\n'
-                '• На уровне «Акула бизнеса» при отказе сразу начинается аукцион с 50% цены и шагом ставки +10 для всех игроков.',
-              ),
-                _ruleSection(
-                  '🏠 Монополия и равномерная застройка',
-                  '• Собрав все улицы одного цвета, вы получаете двойную базовую аренду.\n'
-                  '• Дома строятся и продаются строго равномерно: разница между улицами одного цвета не может превышать 1 дом (максимум 4 дома, затем Отель).',
+                  tr('🔨 Покупка и аукцион (шаг +10)', '🔨 Buying & Auction (+10 step)'),
+                  tr(
+                    '• Встав на свободную улицу, вы можете купить её по номиналу или отказаться.\n'
+                    '• На уровне «Новичок» при отказе улица просто остаётся свободной.\n'
+                    '• На уровне «Акула бизнеса» при отказе сразу начинается аукцион с 50% цены и шагом ставки +10 для всех игроков.',
+                    '• When landing on an unowned property, you can buy it at list price or skip.\n'
+                    '• In "Rookie" mode, a skipped property simply stays unowned.\n'
+                    '• In "Business Tycoon" mode, skipping immediately starts an auction at 50% price with +10 bid increments for all players.',
+                  ),
+                ),
+               _ruleSection(
+                  tr('🏠 Монополия и равномерная застройка', '🏠 Monopoly & Even Building'),
+                  tr(
+                    '• Собрав все улицы одного цвета, вы получаете двойную базовую аренду.\n'
+                    '• Дома строятся и продаются строго равномерно: разница между улицами одного цвета не может превышать 1 дом.',
+                    '• Owning all properties of a color set doubles the base rent.\n'
+                    '• Houses must be built and sold evenly: the difference between properties of the same color cannot exceed 1 house.',
+                  ),
                 ),
                 _ruleSection(
-                  '🏦 Залог и продажа в банк',
-                  '• В меню «Мои улицы» можно заложить улицу за 50% цены (пока на цветовой группе нет домов). С заложенной улицы аренда не берётся, выкупить её можно в любой момент за 55% цены.\n'
-                  '• Незаложенную улицу без домов можно продать обратно в банк за 50% стоимости.',
+                  tr('🏦 Залог и продажа в банк', '🏦 Mortgage & Selling to Bank'),
+                  tr(
+                    '• В меню «Мои улицы» можно заложить улицу за 50% цены (пока на цветовой группе нет домов). С заложенной улицы аренда не берётся, выкуп стоит 55%.\n'
+                    '• Незаложенную улицу без домов можно продать обратно в банк за 50% стоимости.',
+                    '• In "My Properties", you can mortgage an unbuilt property for 50% of its price (no rent collected; redeeming costs 55%).\n'
+                    '• An unmortgaged property with no houses can be sold back to the bank for 50% of its price.',
+                  ),
                 ),
                 _ruleSection(
-                  '🅿️ Призовой фонд «Парковки»',
-                  'Все налоги и штрафы по карточкам «Шанс» копятся на угловой клетке «ПАРКОВКА». Игрок, вставший на неё, забирает весь накопленный банк.',
+                  tr('🅿️ Призовой фонд «Парковки»', '🅿️ "Parking" Jackpot Pot'),
+                  tr(
+                    'Все налоги и штрафы по карточкам «Шанс» копятся на угловой клетке «ПАРКОВКА». Игрок, вставший на неё, забирает весь накопленный банк!',
+                    'All taxes and "Chance" fines accumulate on the "PARKING" corner space. Any player landing on it wins the entire pot!',
+                  ),
                 ),
                 _ruleSection(
-                  '🔒 Тюрьма',
-                  'Попав на клетку «В ТЮРЬМУ!» или вытянув арест в «Шансе», игрок переносится на клетку тюрьмы (на его карточке загорается значок 🔒 В ТЮРЬМЕ) и пропускает свой следующий ход.',
+                  tr('🔒 Тюрьма', '🔒 Jail'),
+                  tr(
+                    'Попав на клетку «В ТЮРЬМУ!» или вытянув арест в «Шансе», игрок переносится на клетку тюрьмы (на его карточке появляется 🔒) и пропускает свой следующий ход.',
+                    'Landing on "GO TO JAIL" or drawing an arrest card in "Chance" sends you to Jail (🔒 badge appears) and skips your next turn.',
+                  ),
                 ),
               ],
             ),
@@ -1861,7 +2205,7 @@ child: const Text('Новая партия'),
               backgroundColor: Colors.teal.shade600,
               foregroundColor: Colors.white,
             ),
-            child: const Text('Понятно'),
+            child: Text(tr('Понятно', 'Got it')),
           ),
         ],
       ),
@@ -2087,6 +2431,7 @@ child: Padding(
                                 tile.name,
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(
+                                  color: Colors.black87,
                                   fontSize: 9,
                                   fontWeight: FontWeight.w600,
                                   letterSpacing: -0.4,
@@ -2267,7 +2612,7 @@ onPressed: () {
 setState(() => SoundFX.enabled = !SoundFX.enabled);
 _saveGame();
 },
-tooltip: SoundFX.enabled ? 'Выключить звук' : 'Включить звук',
+tooltip: SoundFX.enabled ? tr('Выключить звук', 'Mute sound') : tr('Включить звук', 'Unmute sound'),
 icon: Icon(
 SoundFX.enabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
 color: SoundFX.enabled ? Colors.tealAccent : Colors.white38,
@@ -2277,13 +2622,13 @@ size: 22,
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     onPressed: _showRulesDialog,
-                    tooltip: 'Правила и подсказки',
+                    tooltip: tr('Правила и подсказки', 'Rules & Tips'),
                     icon: const Icon(Icons.help_outline_rounded, color: Colors.amberAccent, size: 22),
                   ),
 IconButton(
 visualDensity: VisualDensity.compact,
 onPressed: !isAnimating ? () => _confirmNewGameDialog() : null,
-tooltip: 'Новая игра / Игроки',
+tooltip: tr('Новая игра / Игроки', 'New Game / Players'),
 icon: const Icon(Icons.refresh_rounded, color: Colors.white70, size: 22),
 ),
 ],
@@ -2311,16 +2656,17 @@ child: ElevatedButton.icon(
       : (jailedTurn ? Icons.lock_clock : Icons.casino),
       size: 22,
     ),
-                  label: Text(
-                    inDebt
-                        ? 'ПОГАСИТЬ ДОЛГ'
-                        : (jailedTurn
-                            ? 'ПРОПУСТИТЬ ХОД (ТЮРЬМА)'
-                            : (humanTurn
-                                ? 'БРОСИТЬ (${_playerName(currentPlayer)})'
-                                : 'ХОД: ${_playerName(currentPlayer)}...')),
-                    textAlign: TextAlign.center,
-                  ),
+                      label: Text(
+                        inDebt
+                            ? tr('ПОГАСИТЬ ДОЛГ', 'PAY DEBT')
+                            : (jailedTurn
+                                ? tr('ПРОПУСТИТЬ ХОД', 'SKIP TURN')
+                                : (humanTurn
+                                    ? '${tr('БРОСИТЬ', 'ROLL')} (${_playerName(currentPlayer)})'
+                                    : '${tr('ХОД:', 'TURN:')} ${_playerName(currentPlayer)}')),
+                        textAlign: TextAlign.center,
+                      ),
+
                   style: ElevatedButton.styleFrom(
                     backgroundColor: inDebt
                         ? Colors.orange.shade800
@@ -2343,7 +2689,7 @@ Expanded(
 child: OutlinedButton.icon(
 onPressed: canOpenProps ? () => _openMyPropertiesSheet(currentPlayer) : null,
 icon: const Icon(Icons.home_work_outlined, size: 18),
-label: const Text('Мои улицы'),
+label: Text(tr('Мои улицы', 'My Properties')),
 style: OutlinedButton.styleFrom(
 foregroundColor: Colors.amberAccent,
 disabledForegroundColor: Colors.white38,
@@ -2362,7 +2708,7 @@ Expanded(
 child: OutlinedButton.icon(
 onPressed: canOpenTrade ? () => _openTradeDialog(currentPlayer) : null,
 icon: const Icon(Icons.handshake_outlined, size: 18),
-label: const Text('Сделка'),
+label: Text(tr('Сделка', 'Trade')),
 style: OutlinedButton.styleFrom(
 foregroundColor: Colors.cyanAccent,
 disabledForegroundColor: Colors.white38,
@@ -2379,10 +2725,14 @@ textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
 ],
 ),
 const SizedBox(height: 8),
-const Text(
-'Журнал событий (нажмите на клетку для справки):',
-style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white70),
-),
+            Text(
+              tr(
+                'Журнал событий (нажмите на клетку для справки):',
+                'Event Log (tap a tile for info):',
+              ),
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white70),
+            ),
+
 Divider(height: 8, color: Colors.blueGrey.shade700),
 Expanded(
 child: ListView.builder(
@@ -2442,7 +2792,7 @@ style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: color),
 ),
 const SizedBox(height: 2),
 Text(
-bankrupt ? 'БАНКРОТ' : '$balance',
+bankrupt ? tr('БАНКРОТ', 'BANKRUPT') : '$balance',
 style: TextStyle(
 fontSize: bankrupt ? 12 : 16,
 fontWeight: FontWeight.w900,
@@ -2450,7 +2800,7 @@ color: bankrupt ? Colors.redAccent : Colors.white,
 ),
 ),
             Text(
-              jailed && !bankrupt ? '🔒 В ТЮРЬМЕ' : 'Улиц: $propsCount',
+              jailed && !bankrupt ? tr('🔒 В ТЮРЬМЕ', '🔒 IN JAIL') : '${tr('Улиц', 'Props')}: $propsCount',
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: jailed && !bankrupt ? FontWeight.bold : FontWeight.normal,
@@ -2883,9 +3233,9 @@ class _AnimatedStartIconState extends State<AnimatedStartIcon>
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Text(
-                    'СТАРТ',
-                    style: TextStyle(
+                  Text(
+                    tr('СТАРТ', 'GO'),
+                    style: const TextStyle(
                       fontSize: 9.5,
                       fontWeight: FontWeight.w900,
                       color: Colors.white,
@@ -3011,8 +3361,8 @@ class _AnimatedParkingIconState extends State<AnimatedParkingIcon>
                     ),
                   ),
                   const SizedBox(height: 2),
-                  const Text(
-                    'ПАРКОВКА',
+                  Text(
+                    tr('ПАРКОВКА', 'Parking'),
                     style: TextStyle(
                       fontSize: 7.5,
                       fontWeight: FontWeight.w800,
@@ -3106,8 +3456,8 @@ class _AnimatedTaxIconState extends State<AnimatedTaxIcon>
                       size: 18,
                     ),
                   ),
-                  const Text(
-                    'НАЛОГ',
+                  Text(
+                    tr('НАЛОГ', 'Tax'),
                     style: TextStyle(
                       fontSize: 8,
                       fontWeight: FontWeight.w900,
