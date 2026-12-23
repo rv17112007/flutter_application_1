@@ -1122,22 +1122,29 @@ moveToIndex = 0;
 passStartBonus = true;
 break;
 case 1:
-        description = tr(
-          'Отправляйтесь на случайное поле! Если это поле свободно — можете его купить, если занято — заплатите аренду.',
-          'Advance to a random space! If this space is unowned, you may buy it; if owned, pay rent.',
-        );
-moveToIndex = _rng.nextInt(40);
-passStartBonus = true;
-break;
+  description = tr(
+    'Отправляйтесь на случайное поле! Если это поле свободно — можете его купить, если занято — заплатите аренду.',
+    'Advance to a random space! If this space is unowned, you may buy it; if owned, pay rent.',
+  );
+  int target1 = _rng.nextInt(40);
+  while (target1 == positions[p] || board[target1].type == TileType.chance) {
+    target1 = _rng.nextInt(40);
+  }
+  moveToIndex = target1;
+  passStartBonus = true;
+  break;
 case 2:
-        description = tr(
-          'Отправляйтесь на случайное поле. Если пройдёте через «СТАРТ», получите +200.',
-          'Advance to a random space. If you pass "GO", collect +200.',
-        );
-
-moveToIndex = _rng.nextInt(40);
-passStartBonus = true;
-break;
+  description = tr(
+    'Отправляйтесь на случайное поле. Если пройдёте через «СТАРТ», получите +200.',
+    'Advance to a random space. If you pass "GO", collect +200.',
+  );
+  int target2 = _rng.nextInt(40);
+  while (target2 == positions[p] || board[target2].type == TileType.chance) {
+    target2 = _rng.nextInt(40);
+  }
+  moveToIndex = target2;
+  passStartBonus = true;
+  break;
 case 3:
 description = tr(
       'Дорожные работы: вернитесь на 3 клетки назад!',
@@ -2467,16 +2474,16 @@ color: Colors.white,
 ),
 ),
 if (tile.price > 0 && tile.type == TileType.property)
-Text(
-tile.owner == null ? '${tile.price}' : 'R:${_calculateRent(tile)}',
-style: TextStyle(
-fontSize: 9,
-fontWeight: tile.owner != null ? FontWeight.bold : FontWeight.w600,
-color: Colors.black,
-),
-),
+  Text(
+    tile.owner == null ? '${tile.price}' : 'R:${_calculateRent(tile)}',
+    style: TextStyle(
+      fontSize: 8.5,
+      height: 1.0,
+      fontWeight: tile.owner != null ? FontWeight.bold : FontWeight.w600,
+      color: Colors.black,
+    ),
+  ),
 _buildTokensOnTile(bIdx),
-const SizedBox(height: 1),
 ],
 ),
 ),
