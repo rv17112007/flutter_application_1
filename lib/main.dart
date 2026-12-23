@@ -268,8 +268,9 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   int dice1 = 1;
   int dice2 = 1;
   bool isAnimating = false;
-   List<String> logs = [tr('Добро пожаловать в Монополию!', 'Welcome to Monopoly!')];
+  bool isRollingDice = false;
 
+   List<String> logs = [tr('Добро пожаловать в Монополию!', 'Welcome to Monopoly!')];
 
   static const String _saveKey = 'monopoly_saved_game_v2';
   BotDifficulty difficulty = BotDifficulty.hard;
@@ -874,13 +875,29 @@ if (inJail[p]) {
       return;
 }
 
-await SoundFX.action();
-int d1 = _rng.nextInt(6) + 1;
-int d2 = _rng.nextInt(6) + 1;
-setState(() {
-dice1 = d1;
-dice2 = d2;
-});
+    SoundFX.diceRoll();
+    setState(() => isRollingDice = true);
+
+    final rollDelays = List.of([55, 65, 80, 105, 145, 190]);
+
+    for (final ms in rollDelays) {
+      await Future.delayed(Duration(milliseconds: ms));
+      if (!mounted) return;
+      setState(() {
+        dice1 = _rng.nextInt(6) + 1;
+        dice2 = _rng.nextInt(6) + 1;
+      });
+    }
+
+    int d1 = _rng.nextInt(6) + 1;
+    int d2 = _rng.nextInt(6) + 1;
+    setState(() {
+      dice1 = d1;
+      dice2 = d2;
+      isRollingDice = false;
+    });
+    await Future.delayed(const Duration(milliseconds: 280));
+
 int steps = d1 + d2;
     _addLog(tr(
       '${_playerName(p)} выбрасывает $d1 + $d2 = $steps',
@@ -2650,10 +2667,11 @@ icon: const Icon(Icons.refresh_rounded, color: Colors.white70, size: 22),
 const SizedBox(height: 10),
 Row(
 children: [
-_diceBox(dice1),
-const SizedBox(width: 10),
-_diceBox(dice2),
-const SizedBox(width: 12),
+  _diceBox(dice1, seedOffset: 0),
+  const SizedBox(width: 10),
+  _diceBox(dice2, seedOffset: 1),
+  const SizedBox(width: 12),
+
 Expanded(
 child: ElevatedButton.icon(
   onPressed: (humanTurn && !isAnimating)
@@ -2825,7 +2843,7 @@ color: bankrupt ? Colors.redAccent : Colors.white,
 );
 }
 
-  Widget _diceBox(int val) {
+  Widget _diceBox(int val, {int seedOffset = 0}) {
     final Map<int, List<int>> pipMap = {
       1: List.of([4]),
       2: List.of([2, 6]),
@@ -2837,7 +2855,20 @@ color: bankrupt ? Colors.redAccent : Colors.white,
     final activePips = pipMap[val] ?? List.of([4]);
     final bool isRed = val == 1 || val == 6;
 
-    return Container(
+    final double angle = isRollingDice
+        ? ((val + seedOffset) % 2 == 0 ? 0.24 : -0.24)
+        : 0.0;
+    final double offsetY = isRollingDice ? -6.0 : 0.0;
+    final double scale = isRollingDice ? 1.14 : 1.0;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 90),
+      curve: Curves.easeOutBack,
+      transformAlignment: Alignment.center,
+      transform: Matrix4.identity()
+        ..multiply(Matrix4.translationValues(0.0, offsetY, 0.0))
+        ..rotateZ(angle)
+        ..multiply(Matrix4.diagonal3Values(scale, scale, 1.0)),
       width: 48,
       height: 48,
       padding: const EdgeInsets.all(6),
@@ -2853,14 +2884,19 @@ color: bankrupt ? Colors.redAccent : Colors.white,
           ],
           stops: [0.0, 0.55, 1.0],
         ),
-        border: Border.all(color: Colors.white, width: 1.5),
-        boxShadow: const [
+        border: Border.all(
+          color: isRollingDice ? Colors.amberAccent : Colors.white,
+          width: isRollingDice ? 2.0 : 1.5,
+        ),
+        boxShadow: [
           BoxShadow(
-            color: Colors.black54,
-            blurRadius: 6,
-            offset: Offset(2, 4),
+            color: isRollingDice
+                ? Colors.amberAccent.withValues(alpha: 0.45)
+                : Colors.black54,
+            blurRadius: isRollingDice ? 12 : 6,
+            offset: Offset(2, isRollingDice ? 8 : 4),
           ),
-          BoxShadow(
+          const BoxShadow(
             color: Color(0xFF8C96A8),
             blurRadius: 0,
             offset: Offset(1.5, 2.5),
