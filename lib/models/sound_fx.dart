@@ -5,8 +5,7 @@ import 'package:audioplayers/audioplayers.dart';
 class SoundFX {
   static bool enabled = true;
   static bool _unlocked = false;
-  static final AudioPlayer _player = AudioPlayer()
-    ..setPlayerMode(PlayerMode.lowLatency);
+  static final AudioPlayer _player = AudioPlayer();
 
   static Future<void> unlock() async {
     if (_unlocked || !enabled) return;
@@ -20,7 +19,9 @@ class SoundFX {
           ),
         ),
       );
-      await _player.play(BytesSource(_stepWav), volume: 0.01);
+      await _player.play(
+        UrlSource(Uri.dataFromBytes(_stepWav, mimeType: 'audio/wav').toString()), volume: 0.01,
+      );
     } catch (_) {}
   }
 
@@ -105,7 +106,9 @@ class SoundFX {
   static Future<void> _playBytes(Uint8List data) async {
     if (!enabled) return;
     try {
-      await _player.play(BytesSource(data), volume: 1.0);
+      await _player.stop();
+      final uri = Uri.dataFromBytes(data, mimeType: 'audio/wav').toString();
+      await _player.play(UrlSource(uri), volume: 1.0);
     } catch (_) {}
   }
 
