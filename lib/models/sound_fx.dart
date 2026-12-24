@@ -4,7 +4,25 @@ import 'package:audioplayers/audioplayers.dart';
 
 class SoundFX {
   static bool enabled = true;
-  static final AudioPlayer _player = AudioPlayer();
+  static bool _unlocked = false;
+  static final AudioPlayer _player = AudioPlayer()
+    ..setPlayerMode(PlayerMode.lowLatency);
+
+  static Future<void> unlock() async {
+    if (_unlocked || !enabled) return;
+    _unlocked = true;
+    try {
+      await AudioPlayer.global.setAudioContext(
+        AudioContext(
+          iOS: AudioContextIOS(
+            category: AVAudioSessionCategory.playback,
+            options: const {AVAudioSessionOptions.mixWithOthers},
+          ),
+        ),
+      );
+      await _player.play(BytesSource(_stepWav), volume: 0.01);
+    } catch (_) {}
+  }
 
   static Uint8List _buildToneWav({
     required double freqStart,
@@ -12,12 +30,12 @@ class SoundFX {
     required int durationMs,
     double volume = 0.6,
     bool noiseBurst = false,
-  }) {
+  })
+  {
     const int sampleRate = 22050;
     final int numSamples = (sampleRate * durationMs / 1000).round();
     final int dataSize = numSamples * 2;
     final bytes = ByteData(44 + dataSize);
-
     void writeAscii(int offset, String s) {
       for (int i = 0; i < s.length; i++) {
         bytes.setUint8(offset + i, s.codeUnitAt(i));
@@ -63,10 +81,10 @@ class SoundFX {
   );
 
   static final Uint8List _diceHitWav = _buildToneWav(
-    freqStart: 380,
-    freqEnd: 130,
-    durationMs: 55,
-    volume: 0.75,
+    freqStart: 145,
+    freqEnd: 45,
+    durationMs: 28,
+    volume: 0.85,
     noiseBurst: true,
   );
 
@@ -87,8 +105,7 @@ class SoundFX {
   static Future<void> _playBytes(Uint8List data) async {
     if (!enabled) return;
     try {
-      await _player.stop();
-      await _player.play(BytesSource(data));
+      await _player.play(BytesSource(data), volume: 1.0);
     } catch (_) {}
   }
 
@@ -96,7 +113,8 @@ class SoundFX {
 
   static Future<void> diceRoll() async {
     if (!enabled) return;
-    final delays = List.of([55, 65, 80, 105, 145, 190]);
+    // Неравномерные короткие удары двух костей об поле (тук-тук... тук... тук)
+    final delays = List.of([40, 35, 55, 75, 110, 160]);
     for (final ms in delays) {
       await _playBytes(_diceHitWav);
       await Future.delayed(Duration(milliseconds: ms));
@@ -166,6 +184,27 @@ class SoundFX {
       );
       await _playBytes(data);
       await Future.delayed(Duration(milliseconds: n.dur + 25));
+    }
+  }
+
+  static Future<void> playFanfare() async {
+    if (!enabled) return;
+    // Торжественный туш (фанфары: C5 -> E5 -> G5 -> высокий C6)
+    final notes = [
+      (start: 523.25, end: 523.25, dur: 110, vol: 0.55),
+      (start: 659.25, end: 659.25, dur: 110, vol: 0.60),
+      (start: 783.99, end: 783.99, dur: 120, vol: 0.65),
+      (start: 1046.50, end: 1060.0, dur: 380, vol: 0.75),
+    ];
+    for (final n in notes) {
+      final data = _buildToneWav(
+        freqStart: n.start,
+        freqEnd: n.end,
+        durationMs: n.dur,
+        volume: n.vol,
+      );
+      await _playBytes(data);
+      await Future.delayed(Duration(milliseconds: n.dur + 20));
     }
   }
 }

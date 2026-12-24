@@ -65,11 +65,11 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   int dice2 = 1;
   bool isAnimating = false;
   bool isRollingDice = false;
-
-   List<String> logs = [tr('Добро пожаловать в Монополию!', 'Welcome to Monopoly!')];
-
+  bool isGameStarted = false;
+  
+  List<String> logs = [tr('Добро пожаловать в Монополию!', 'Welcome to Monopoly!')];
   static const String _saveKey = 'monopoly_saved_game_v2';
-  BotDifficulty difficulty = BotDifficulty.hard;
+  BotDifficulty difficulty = BotDifficulty.easy;
 
   @override
   void initState() {
@@ -124,7 +124,8 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
         return;
       }
       final data = jsonDecode(raw) as Map<String, dynamic>;
-      setState(() {
+        setState(() {
+        isGameStarted = true;
         playerCount = data['playerCount'] ?? 2;
         playerNames = List<String>.from(data['playerNames'] ?? [tr('Игрок 1', 'Player 1'), tr('Бот 1', 'Bot 1')]);
         isBot = List<bool>.from(data['isBot'] ?? [false, true]);
@@ -162,6 +163,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_saveKey);
     setState(() {
+      isGameStarted = true;
       playerCount = count;
       playerNames = List<String>.from(names);
       isBot = List<bool>.from(bots);
@@ -175,13 +177,25 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
       dice1 = 1;
       dice2 = 1;
       isAnimating = false;
-    logs = [
-      tr(
-        'Новая игра ($count игроков, ${chosen == BotDifficulty.easy ? "Новичок" : "Акула бизнеса"})! Ходит ${names[0]}.',
-        'New game ($count players, ${chosen == BotDifficulty.easy ? "Rookie" : "Business Tycoon"})! ${names[0]}\'s turn.',
-      ),
-    ];
-      _initBoard();
+      
+      final String diffText = chosen == BotDifficulty.easy
+        ? tr('Простой', 'Easy')
+        : tr('Сложный', 'Hard');
+
+      final String themeText = switch (currentBoardTheme) {
+        BoardTheme.football => tr('Футбол', 'Football'),
+        BoardTheme.cars => tr('Автомобили', 'Cars'),
+        BoardTheme.food => tr('Продукты', 'Food'),
+      };
+
+      logs = [
+        tr(
+          'Новая игра (игроков - $count, уровень игры - $diffText, Тема игры - $themeText). Ходит ${names[0]}.',
+          'New game (players - $count, bot difficulty - $diffText, Theme: $themeText). ${names[0]}\'s turn.',
+        ),
+      ];
+
+       _initBoard();
     });
     await _saveGame();
     if (isBot[0]) {
@@ -228,7 +242,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
         }
       }
     }
-
+    setState(() => isGameStarted = false);
     showDialog(
       context: context,
       barrierDismissible: !isInitial,
@@ -237,7 +251,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
           backgroundColor: Colors.blueGrey.shade900,
           title: Text(
             isInitial
-                ? tr('Настройка партии', 'Game Setup')
+                ? tr('Настройка игры', 'Game Setup')
                 : tr('Новая игра', 'New Game'),
             style: const TextStyle(color: Colors.white),
           ),
@@ -435,60 +449,158 @@ style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
 ),
 );
 }),
-const SizedBox(height: 10),
-Text(
-tr('Сложность ботов:', 'Bot Difficulty:'),
-style: const TextStyle(
-color: Colors.white70,
-fontWeight: FontWeight.bold,
-fontSize: 13,
-),
-),
-RadioGroup(
-groupValue: selectedDiff,
-onChanged: (v) {
-if (v != null) {
-setDialogState(() => selectedDiff = v);
-}
-},
-child: Column(
-children: [
-RadioListTile(
-dense: true,
-value: BotDifficulty.easy,
-activeColor: playerColors[0],
-title: Text(
-tr('Новичок', 'Rookie'),
-style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-),
-subtitle: Text(
-tr(
-'Редко строит дома, без аукциона при отказе',
-'Rarely builds houses, no auction on skip',
-),
-style: const TextStyle(color: Colors.white60, fontSize: 11),
-),
-),
-RadioListTile<BotDifficulty>(
-dense: true,
-value: BotDifficulty.hard,
-activeColor: playerColors[1],
-title: Text(
-tr('Акула бизнеса', 'Business Tycoon'),
-style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-),
-subtitle: Text(
-tr(
-'Активно скупает улицы, строит отели, обязательный аукцион',
-'Actively buys properties, builds hotels, mandatory auction',
-),
-style: const TextStyle(color: Colors.white60, fontSize: 11),
-),
-),
-],
-),
-),
-],
+                  const SizedBox(height: 10),
+                  // 1. Выпадающее меню выбора темы игры
+                  Row(
+                    children: [
+                      Text(
+                        tr('Тема игры:', 'Game Theme:'),
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Container(
+                          height: 36,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          decoration: BoxDecoration(
+                            color: Colors.teal.shade700,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.white24),
+                          ),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<BoardTheme>(
+                              value: currentBoardTheme,
+                              isExpanded: true,
+                              dropdownColor: Colors.blueGrey.shade900,
+                              icon: const Icon(
+                                Icons.arrow_drop_down,
+                                color: Colors.white,
+                              ),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                              ),
+                              items: [
+                                DropdownMenuItem(
+                                  value: BoardTheme.football,
+                                  child: Text(tr('    ⚽    Футбол', '⚽    Football')),
+                                ),
+                                DropdownMenuItem(
+                                  value: BoardTheme.cars,
+                                  child: Text(tr('    🚗    Автомобили', '🚗    Cars')),
+                                ),
+                                DropdownMenuItem(
+                                  value: BoardTheme.food,
+                                  child: Text(tr('    🍔    Продукты', '🍔    Food')),
+                                ),
+                              ],
+                              onChanged: (newTheme) {
+                                if (newTheme != null) {
+                                  setDialogState(
+                                    () => currentBoardTheme = newTheme,
+                                  );
+                                  setState(() => _initBoard());
+                                }
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  // 2. Текст и узкие кнопки сложности в ОДНУ строку
+                  Row(
+                    children: [
+                      Text(
+                        tr('Сложность ботов:', 'Bot difficulty:'),
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.only(right: 3),
+                                child: ChoiceChip(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: EdgeInsets.zero,
+                                  color: WidgetStateProperty.resolveWith(
+                                    (states) => states.contains(WidgetState.selected)
+                                        ? Colors.teal.shade600
+                                        : Colors.white12,
+                                  ),
+                                  label: SizedBox(
+                                    width: double.infinity,
+                                    child: Text(
+                                      tr('Простой', 'Easy'),
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                  ),
+                                  selected: selectedDiff == BotDifficulty.easy,
+                                  selectedColor: Colors.teal.shade600,
+                                  labelStyle: TextStyle(
+                                    color: selectedDiff == BotDifficulty.easy
+                                        ? Colors.white
+                                        : Colors.white70,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                  onSelected: (_) => setDialogState(
+                                    () => selectedDiff = BotDifficulty.easy,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.only(left: 3),
+                                child: ChoiceChip(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: EdgeInsets.zero,
+                                  color: WidgetStateProperty.resolveWith(
+                                    (states) => states.contains(WidgetState.selected)
+                                        ? Colors.teal.shade600
+                                        : Colors.white12,
+                                  ),
+                                  label: SizedBox(
+                                    width: double.infinity,
+                                    child: Text(
+                                      tr('Сложный', 'Hard'),
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                  ),
+                                  selected: selectedDiff == BotDifficulty.hard,
+                                  selectedColor: Colors.teal.shade600,
+                                  labelStyle: TextStyle(
+                                    color: selectedDiff == BotDifficulty.hard
+                                        ? Colors.white
+                                        : Colors.white70,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                  onSelected: (_) => setDialogState(
+                                    () => selectedDiff = BotDifficulty.hard,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
 ),
 ),
 ),
@@ -503,6 +615,7 @@ style: const TextStyle(color: Colors.white70),
 ),
 ElevatedButton(
 onPressed: () {
+SoundFX.unlock();
 if (!slotIsBot.take(selectedCount).contains(false)) {
 SoundFX.alert();
 return;
@@ -605,6 +718,7 @@ if (logs.length > 50) logs.removeLast();
 });
 }
 Future _takeTurn() async {
+SoundFX.unlock();
 if (isAnimating) return;
 int p = currentPlayer;
 if (isBankrupt[p]) {
@@ -630,6 +744,7 @@ if (inJail[p]) {
       _endTurn();
       return;
 }
+SoundFX.unlock();
 
     SoundFX.diceRoll();
     setState(() => isRollingDice = true);
@@ -707,7 +822,7 @@ int reserve = difficulty == BotDifficulty.easy ? 320 : 160;
 if (!isBot[p] && money[p] >= tile.price) {
 bool buy = await _askBuyDialog(p, tile);
 if (buy) {
-await SoundFX.action();
+await SoundFX.playFanfare();
 setState(() {
 money[p] -= tile.price;
 tile.owner = p;
@@ -727,7 +842,7 @@ if (_hasMonopoly(p, tile.groupId)) {
 bought = true;
 }
 } else if (isBot[p] && money[p] >= tile.price + reserve) {
-await SoundFX.action();
+await SoundFX.playFanfare();
 setState(() {
 money[p] -= tile.price;
 tile.owner = p;
@@ -1371,12 +1486,42 @@ Future.delayed(const Duration(milliseconds: 700), _takeTurn);
           context: context,
           barrierDismissible: false,
           builder: (ctx) => AlertDialog(
-            title: Text('${_playerName(p)}: ${tr('купить', 'buy')} ${tile.name}?'),
+            title: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: tile.color,
+                    borderRadius: BorderRadius.circular(4),
+                   ),
+                ),
+                const SizedBox(height: 10),
+                if (tile.imagePath != null) ...[
+                  Container(
+                    width: 80,
+                    height: 80,
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: tile.color, width: 3),
+                    ),
+                    child: Image.asset(tile.imagePath!, fit: BoxFit.contain),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Text(
+                  '${_playerName(p)}: ${tr('купить', 'buy')} ${tile.name}?',
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
             content: Text(
               '${tr('Цена', 'Price')}: ${tile.price} | ${tr('Базовая аренда', 'Base rent')}: ${tile.baseRent}\n'
               '${tile.canBuildHouses ? "${tr('Цена дома', 'House cost')}: ${tile.houseCost}\n" : ""}'
               '${tr('Ваш баланс', 'Your balance')}: ${money[p]}'
-              '${isHard ? "\n\n${tr('(При нажатии «Пропустить» улица уйдёт на аукцион)', '(Clicking "Skip" puts the property up for auction)')}" : ""}',
+              '${isHard ? "\n\n${tr('(При нажатии «Пропустить» поле уйдёт на аукцион)', '(Clicking "Skip" puts the property up for auction)')}" : ""}',
             ),
             actions: [
               TextButton(
@@ -1384,7 +1529,10 @@ Future.delayed(const Duration(milliseconds: 700), _takeTurn);
                 child: Text(isHard ? tr('Пропустить (Аукцион)', 'Skip (Auction)') : tr('Пропустить', 'Skip')),
               ),
               ElevatedButton(
-                onPressed: () => Navigator.pop(ctx, true),
+                onPressed: () {
+                  SoundFX.playFanfare();
+                  Navigator.pop(ctx, true);
+                },
                 child: Text(tr('Купить', 'Buy')),
               ),
             ],
@@ -1552,11 +1700,11 @@ style: const TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold, f
 Row(
 children: [
 IconButton(
-onPressed: () => setDialogState(() => cashOffer -= 50),
+onPressed: () => setDialogState(() => cashOffer -= 10),
 icon: const Icon(Icons.remove_circle_outline, color: Colors.white70),
 ),
 IconButton(
-onPressed: () => setDialogState(() => cashOffer += 50),
+onPressed: () => setDialogState(() => cashOffer += 10),
 icon: const Icon(Icons.add_circle_outline, color: Colors.white70),
 ),
 ],
@@ -1658,7 +1806,7 @@ height: 440,
 child: myProps.isEmpty
 ? Center(
     child: Text(
-      tr('У вас пока нет купленных улиц.', 'You do not own any properties yet.'),
+      tr('У вас пока нет купленных полей.', 'You do not own any properties yet.'),
       style: const TextStyle(color: Colors.white70)
     )
   )
@@ -1923,7 +2071,7 @@ _confirmNewGameDialog(isInitial: true);
                 _ruleSection(
                   tr('🎯 Цель игры', '🎯 Objective'),
                   tr(
-                    'Покупайте улицы, собирайте цветовые монополии, стройте дома и отели, чтобы обанкротить соперников и остаться последним игроком с капиталом.',
+                    'Покупайте поля, собирайте цветовые монополии, стройте дома и отели, чтобы обанкротить соперников и остаться последним игроком с капиталом.',
                     'Buy properties, complete color monopolies, and build houses and hotels to bankrupt opponents and become the last player standing.',
                   ),
                 ),
@@ -1939,19 +2087,19 @@ _confirmNewGameDialog(isInitial: true);
                 _ruleSection(
                   tr('🔨 Покупка и аукцион (шаг +10)', '🔨 Buying & Auction (+10 step)'),
                   tr(
-                    '• Встав на свободную улицу, вы можете купить её по номиналу или отказаться.\n'
-                    '• На уровне «Новичок» при отказе улица просто остаётся свободной.\n'
-                    '• На уровне «Акула бизнеса» при отказе сразу начинается аукцион с 50% цены и шагом ставки +10 для всех игроков.',
+                    '• Встав на свободное поле, вы можете купить его по номиналу или отказаться.\n'
+                    '• На уровне «Простой» при отказе поле просто остаётся свободным.\n'
+                    '• На уровне «Cложный» при отказе сразу начинается аукцион с 50% цены и шагом ставки +10 для всех игроков.',
                     '• When landing on an unowned property, you can buy it at list price or skip.\n'
-                    '• In "Rookie" mode, a skipped property simply stays unowned.\n'
-                    '• In "Business Tycoon" mode, skipping immediately starts an auction at 50% price with +10 bid increments for all players.',
+                    '• In "Easy" mode, a skipped property simply stays unowned.\n'
+                    '• In "Hard" mode, skipping immediately starts an auction at 50% price with +10 bid increments for all players.',
                   ),
                 ),
                _ruleSection(
                   tr('🏠 Монополия и равномерная застройка', '🏠 Monopoly & Even Building'),
                   tr(
-                    '• Собрав все улицы одного цвета, вы получаете двойную базовую аренду.\n'
-                    '• Дома строятся и продаются строго равномерно: разница между улицами одного цвета не может превышать 1 дом.',
+                    '• Собрав все поля одного цвета, вы получаете двойную базовую аренду.\n'
+                    '• Дома строятся и продаются строго равномерно: разница между полями одного цвета не может превышать 1 дом.',
                     '• Owning all properties of a color set doubles the base rent.\n'
                     '• Houses must be built and sold evenly: the difference between properties of the same color cannot exceed 1 house.',
                   ),
@@ -1959,8 +2107,8 @@ _confirmNewGameDialog(isInitial: true);
                 _ruleSection(
                   tr('🏦 Залог и продажа в банк', '🏦 Mortgage & Selling to Bank'),
                   tr(
-                    '• В меню «Мои улицы» можно заложить улицу за 50% цены (пока на цветовой группе нет домов). С заложенной улицы аренда не берётся, выкуп стоит 55%.\n'
-                    '• Незаложенную улицу без домов можно продать обратно в банк за 50% стоимости.',
+                    '• В меню «Мои поля» можно заложить поле за 50% цены (пока на цветовой группе нет домов). С заложенного поля аренда не берётся, выкуп стоит 55%.\n'
+                    '• Незаложенное поле без домов можно продать обратно в банк за 50% стоимости.',
                     '• In "My Properties", you can mortgage an unbuilt property for 50% of its price (no rent collected; redeeming costs 55%).\n'
                     '• An unmortgaged property with no houses can be sold back to the bank for 50% of its price.',
                   ),
@@ -2036,6 +2184,7 @@ return board.where((t) => t.owner == playerIdx).length;
   Widget build(BuildContext context) {
     Widget buildBoard({required bool showCenterPanel}) {
       return BoardGridWidget(
+        isGameStarted: isGameStarted,
         board: board,
         playerCount: playerCount,
         positions: positions,
@@ -2272,7 +2421,7 @@ Expanded(
 child: OutlinedButton.icon(
 onPressed: canOpenProps ? () => _openMyPropertiesSheet(currentPlayer) : null,
 icon: const Icon(Icons.home_work_outlined, size: 18),
-label: Text(tr('Мои улицы', 'My Properties')),
+label: Text(tr('Мои поля', 'My Properties')),
 style: OutlinedButton.styleFrom(
 foregroundColor: Colors.amberAccent,
 disabledForegroundColor: Colors.white38,

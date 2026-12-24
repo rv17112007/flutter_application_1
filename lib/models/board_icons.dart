@@ -281,13 +281,34 @@ class _AnimatedStartIconState extends State<AnimatedStartIcon>
                     ),
                   ),
                   Transform.translate(
-                    offset: Offset(-shiftX, 0),
-                    child: const RotatedBox(
+                    offset: Offset(-shiftX - 10, 0),
+                    child: RotatedBox(
                       quarterTurns: 2,
-                      child: Icon(
-                        Icons.double_arrow_rounded,
-                        color: Colors.amberAccent,
-                        size: 16,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.double_arrow_rounded,
+                            color: Colors.amberAccent,
+                            size: 20,
+                          ),
+                          Transform.translate(
+                            offset: const Offset(-10, 0),
+                            child: const Icon(
+                              Icons.double_arrow_rounded,
+                              color: Colors.amberAccent,
+                              size: 20,
+                            ),
+                          ),
+                          Transform.translate(
+                            offset: const Offset(-20, 0),
+                            child: const Icon(
+                              Icons.double_arrow_rounded,
+                              color: Colors.amberAccent,
+                              size: 20,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -436,7 +457,7 @@ super.dispose();
 }
 @override
 Widget build(BuildContext context) {
-final String amount = widget.title.contains('150') ? '-150' : '-100';
+final String amount = widget.title.contains('200') ? '-200' : '-100';
 return AnimatedBuilder(
 animation: _controller,
 builder: (context, child) {

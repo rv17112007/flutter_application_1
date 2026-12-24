@@ -5,6 +5,7 @@ import 'game_enums.dart';
 import 'game_widgets.dart';
 
 class BoardGridWidget extends StatelessWidget {
+  final bool isGameStarted;
   final List<BoardTile> board;
   final int playerCount;
   final List<int> positions;
@@ -22,6 +23,7 @@ class BoardGridWidget extends StatelessWidget {
 
   const BoardGridWidget({
     super.key,
+    required this.isGameStarted,
     required this.board,
     required this.playerCount,
     required this.positions,
@@ -96,7 +98,7 @@ class BoardGridWidget extends StatelessWidget {
       runSpacing: 2,
       children: present.map((i) {
         final bool isMoving = movingPlayerIndex == i;
-        final bool isActive = currentPlayer == i;
+        final bool isActive = isGameStarted && currentPlayer == i;
         final bool isPreparing = preparingPlayerIndex == i;
         return PlayerTokenWidget(
           baseColor: colorOf(i),
@@ -131,6 +133,7 @@ class BoardGridWidget extends StatelessWidget {
                 ],
               ),
               child: GridView.builder(
+                clipBehavior: Clip.none,
                 physics: const NeverScrollableScrollPhysics(),
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 11,
@@ -143,13 +146,25 @@ class BoardGridWidget extends StatelessWidget {
                   int? bIdx = _gridIndexToBoardIndex(row, col);
                   if (bIdx == null) return const SizedBox.shrink();
                   BoardTile tile = board[bIdx];
+                  final bool isSteppedOn =
+                      (movingPlayerIndex != null && positions[movingPlayerIndex!] == bIdx) ||
+                      (isGameStarted && positions[currentPlayer] == bIdx);
                   return GestureDetector(
                     onTap: () => onTileTap(tile),
                     child: Container(
                       margin: const EdgeInsets.all(1.5),
-                      decoration: BoxDecoration(
-                        color: tile.isMortgaged ? Colors.grey.shade300 : Colors.white,
-                        borderRadius: BorderRadius.circular(4),
+                    decoration: BoxDecoration(
+                      color: tile.isMortgaged ? Colors.grey.shade300 : Colors.white,
+                      borderRadius: BorderRadius.circular(4),
+                      boxShadow: isSteppedOn
+                        ? [
+                          BoxShadow(
+                            color: Colors.amberAccent.withValues(alpha: 0.9),
+                            blurRadius: 10,
+                            spreadRadius: 2,
+                          ),
+                        ]
+                        : null,
                         border: Border.all(
                           color: tile.owner != null
                               ? colorOf(tile.owner!)
@@ -167,7 +182,7 @@ class BoardGridWidget extends StatelessWidget {
                           children: [
                             if (tile.type == TileType.property)
                               Container(
-                                height: 15,
+                                height: 12,
                                 padding: const EdgeInsets.symmetric(horizontal: 3),
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(
@@ -185,8 +200,7 @@ class BoardGridWidget extends StatelessWidget {
                                           fontWeight: FontWeight.bold,
                                         ),
                                       )
-                                    : tile.imagePath != null
-                                        ? Row(
+                                          : Row(
                                             mainAxisAlignment:
                                                 MainAxisAlignment.spaceBetween,
                                             children: [
@@ -212,7 +226,6 @@ class BoardGridWidget extends StatelessWidget {
                                               ),
                                             ],
                                           )
-                                        : _buildHousesIndicator(tile.houses),
                               ),
                             Expanded(
                               child: Padding(
@@ -241,13 +254,31 @@ TileType.start => const AnimatedStartIcon(),
 TileType.parking => const AnimatedParkingIcon(),
 TileType.tax => AnimatedTaxIcon(title: tile.name),
 _ => tile.imagePath != null
-? Image.asset(
-tile.imagePath!,
-fit: BoxFit.contain,
-width: double.infinity,
-height: double.infinity,
-)
-: Text(
+                                  ? ClipRect(
+                                      clipBehavior: isSteppedOn
+                                          ? Clip.none
+                                          : Clip.hardEdge,
+                                      child: AnimatedScale(
+                                        scale: isSteppedOn ? 2.00 : 1.15,
+                                        duration: Duration(
+                                          milliseconds: isSteppedOn ? 100 : 350,
+                                        ),
+                                        curve: isSteppedOn
+                                            ? Curves.easeOutBack
+                                            : Curves.easeInOut,
+                                        child: Transform.scale(
+                                          scaleX: 1.00,
+                                          scaleY: 1.00,
+                                          child: Image.asset(
+                                            tile.imagePath!,
+                                            fit: BoxFit.contain,
+                                            width: double.infinity,
+                                            height: double.infinity,
+                                          ),
+                                        ),
+                                      ),
+                                    )
+    : Text(
 tile.name,
 textAlign: TextAlign.center,
 style: const TextStyle(
@@ -281,22 +312,6 @@ fontSize: 8,
 fontWeight: FontWeight.bold,
 color: Colors.white,
 ),
-),
-),
-if (tile.price > 0 &&
-tile.type == TileType.property &&
-tile.imagePath == null)
-Text(
-tile.owner == null
-? '${tile.price}'
-: 'R:${calculateRent(tile)}',
-style: TextStyle(
-fontSize: 8.5,
-height: 1.0,
-fontWeight: tile.owner != null
-? FontWeight.bold
-: FontWeight.w600,
-color: Colors.black,
 ),
 ),
 _buildTokensOnTile(bIdx),

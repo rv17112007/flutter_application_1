@@ -126,7 +126,7 @@ class DiceBoxWidget extends StatelessWidget {
   }
 }
 
-class PlayerTokenWidget extends StatelessWidget {
+class PlayerTokenWidget extends StatefulWidget {
   final Color baseColor;
   final double size;
   final bool isMoving;
@@ -138,103 +138,132 @@ class PlayerTokenWidget extends StatelessWidget {
     super.key,
     required this.baseColor,
     required this.size,
-    this.isMoving = false,
-    this.isActive = false,
-    this.isPreparing = false,
-    this.label = '',
+    required this.isMoving,
+    required this.isActive,
+    required this.isPreparing,
+    required this.label,
   });
 
   @override
+  State<PlayerTokenWidget> createState() => _PlayerTokenWidgetState();
+}
+
+class _PlayerTokenWidgetState extends State<PlayerTokenWidget>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulseController;
+  late final Animation<double> _pulseAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 550),
+    );
+    _pulseAnim = CurvedAnimation(
+      parent: _pulseController,
+      curve: Curves.easeInOut,
+    );
+    if (widget.isActive && !widget.isMoving) {
+      _pulseController.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PlayerTokenWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final bool shouldPulse = widget.isActive && !widget.isMoving;
+    if (shouldPulse && !_pulseController.isAnimating) {
+      _pulseController.repeat(reverse: true);
+    } else if (!shouldPulse && _pulseController.isAnimating) {
+      _pulseController.stop();
+      _pulseController.reset();
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final HSLColor hsl = HSLColor.fromColor(baseColor);
+    final HSLColor hsl = HSLColor.fromColor(widget.baseColor);
     final Color lightShade =
         hsl.withLightness((hsl.lightness + 0.25).clamp(0.0, 1.0)).toColor();
     final Color darkShade =
-      hsl.withLightness((hsl.lightness - 0.25).clamp(0.0, 1.0)).toColor();
-    final double currentScale = isPreparing ? 1.35 : (isMoving ? 2.1 : 1.0);
-    final double liftOffset = isPreparing ? -5.0 : (isMoving ? -12.0 : 0.0);
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 140),
-      curve: Curves.easeOutBack,
-      transform: Matrix4.translationValues(0, liftOffset, 0),
-      child: AnimatedScale(
-        scale: currentScale,
-        duration: const Duration(milliseconds: 140),
-        curve: Curves.easeOutBack,
-        child: Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: RadialGradient(
-              center: const Alignment(-0.35, -0.35),
-              radius: 0.9,
-              colors: [
-                lightShade,
-                baseColor,
-                darkShade,
-              ],
-              stops: const [0.0, 0.55, 1.0],
-            ),
-            border: Border.all(
-              color: isPreparing
-                  ? Colors.amberAccent
-                  : (isMoving || isActive
-                      ? Colors.white
-                      : Colors.white.withValues(alpha: 0.85)),
-              width: (isPreparing || isMoving || isActive) ? 2.2 : 1.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: isPreparing
-                    ? Colors.amberAccent.withValues(alpha: 0.9)
-                    : (isMoving
-                        ? baseColor.withValues(alpha: 0.85)
-                        : Colors.black54),
-                blurRadius: isPreparing ? 12 : (isMoving ? 10 : 4),
-                spreadRadius: isPreparing ? 3 : (isMoving ? 1.5 : 0),
-                offset: Offset(1.5, isActive ? 5 : 2),
-              ),
+        hsl.withLightness((hsl.lightness - 0.25).clamp(0.0, 1.0)).toColor();
+
+    return AnimatedBuilder(
+      animation: _pulseAnim,
+      builder: (context, child) {
+        final double activeBounce =
+            (widget.isActive && !widget.isMoving) ? -6.5 * _pulseAnim.value : 0.0;
+        final double activeScale =
+            (widget.isActive && !widget.isMoving) ? 1.0 + 0.66 * _pulseAnim.value : 1.0;
+
+        final double currentScale = widget.isMoving
+            ? 2.1
+            : (widget.isPreparing ? 1.35 : activeScale);
+        final double liftOffset = widget.isMoving
+            ? -12.0
+            : (widget.isPreparing ? -5.0 : activeBounce);
+
+        return AnimatedContainer(
+          duration: Duration(milliseconds: widget.isActive ? 80 : 140),
+          curve: Curves.easeOutBack,
+          transform: Matrix4.translationValues(0, liftOffset, 0),
+          child: AnimatedScale(
+            scale: currentScale,
+            duration: Duration(milliseconds: widget.isActive ? 80 : 140),
+            curve: Curves.easeOutBack,
+            child: child,
+          ),
+        );
+      },
+      child: Container(
+        width: widget.size,
+        height: widget.size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(
+            center: const Alignment(-0.35, -0.35),
+            radius: 0.9,
+            colors: [
+              lightShade,
+              widget.baseColor,
+              darkShade,
             ],
           ),
-          child: Center(
-            child: Container(
-              width: size * 0.56,
-              height: size * 0.56,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    darkShade.withValues(alpha: 0.45),
-                    lightShade.withValues(alpha: 0.35),
-                  ],
-                ),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.55),
-                  width: 0.8,
-                ),
+          border: Border.all(
+            color: widget.isActive ? Colors.amberAccent : Colors.white,
+            width: widget.isActive ? 2.2 : 1.5,
+          ),
+          boxShadow: [
+            if (widget.isActive)
+              BoxShadow(
+                color: Colors.amberAccent.withValues(alpha: 0.85),
+                blurRadius: 8,
+                spreadRadius: 1.5,
               ),
-              child: Center(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: size * 0.34,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                    height: 1.0,
-                    shadows: const [
-                      Shadow(
-                        color: Colors.black87,
-                        offset: Offset(0.5, 1.0),
-                        blurRadius: 1.5,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+            const BoxShadow(
+              color: Colors.black54,
+              blurRadius: 3,
+              offset: Offset(0, 2),
             ),
+          ],
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          widget.label,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: widget.size * 0.45,
+            fontWeight: FontWeight.w900,
+            shadows: const [
+              Shadow(color: Colors.black87, blurRadius: 2),
+            ],
           ),
         ),
       ),

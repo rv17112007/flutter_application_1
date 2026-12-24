@@ -1,4 +1,14 @@
-enum BotDifficulty { easy, hard }
+enum BotDifficulty {
+  easy, hard
+}
+
+enum BoardTheme {
+  football,
+  cars,
+  food
+}
+
+BoardTheme currentBoardTheme = BoardTheme.football;
 
 bool isEnglish = false;
 
