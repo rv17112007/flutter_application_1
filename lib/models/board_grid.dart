@@ -18,6 +18,7 @@ class BoardGridWidget extends StatelessWidget {
   final bool showCenterPanel;
   final Widget? centerPanel;
   final Color Function(int idx) colorOf;
+  final String Function(int idx) tokenLabelOf;
   final int Function(BoardTile tile) calculateRent;
   final void Function(BoardTile tile) onTileTap;
 
@@ -36,6 +37,7 @@ class BoardGridWidget extends StatelessWidget {
     required this.showCenterPanel,
     this.centerPanel,
     required this.colorOf,
+    required this.tokenLabelOf,
     required this.calculateRent,
     required this.onTileTap,
   });
@@ -106,7 +108,7 @@ class BoardGridWidget extends StatelessWidget {
           isMoving: isMoving,
           isActive: isActive,
           isPreparing: isPreparing,
-          label: i == 0 ? tr('Я', 'ME') : 'Б$i',
+          label: tokenLabelOf(i),
         );
       }).toList(),
     );

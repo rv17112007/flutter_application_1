@@ -26,6 +26,16 @@ class MonopolyApp extends StatelessWidget {
           backgroundColor: Color(0xFF263238),
           disabledColor: Color(0xFF1C252C),
         ),
+        dialogTheme: DialogThemeData(
+          backgroundColor: Colors.blueGrey.shade900,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(
+              color: Colors.amberAccent, // Золотая окантовка (для белой напиши Colors.white70)
+              width: 2.0,
+            ),
+          ),
+        ),
       ),
       home: const MonopolyGameScreen(),
     );
@@ -51,7 +61,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   ];
 
   int playerCount = 2;
-    List<String> playerNames = [tr('Игрок 1', 'Player 1'), tr('Бот 1', 'Bot 1')];
+    List<String> playerNames = [tr('ООА', 'OOA'), tr('Бот 1', 'Bot 1')];
   List<bool> isBot = [false, true];
   List<int> positions = List.filled(2, 0);
   List<int> money = List.filled(2, 1500);
@@ -79,9 +89,36 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   }
 
   Color _colorOf(int idx) => playerColors[idx % playerColors.length];
-  String _playerName(int idx) => idx < playerNames.length
-      ? playerNames[idx]
-      : (idx == 0 ? tr('Игрок 1', 'Player 1') : tr('Бот $idx', 'Bot $idx'));
+    String _playerName(int idx) {
+      if (isBot[idx]) {
+        int botCount = 0;
+        for (int i = 0; i <= idx; i++) {
+          if (isBot[i]) botCount++;
+        }
+        return tr('Бот $botCount', 'Bot $botCount');
+      }
+      if (idx < playerNames.length && playerNames[idx].trim().isNotEmpty) {
+        return playerNames[idx].trim();
+      }
+      int humanCount = 0;
+      for (int i = 0; i <= idx; i++) {
+        if (!isBot[i]) humanCount++;
+      }
+      return tr('Игрок $humanCount', 'Player $humanCount');
+    }
+  
+    String _tokenLabelOf(int idx) {
+    if (isBot[idx]) {
+      int botNumber = 0;
+      for (int i = 0; i <= idx; i++) {
+        if (isBot[i]) botNumber++;
+      }
+      return tr('Б$botNumber', 'B$botNumber');
+    }
+    final rawName = (idx < playerNames.length ? playerNames[idx] : _playerName(idx)).trim();
+    if (rawName.isEmpty) return tr('И${idx + 1}', 'P${idx + 1}');
+    return rawName.length >= 2 ? rawName.substring(0, 2) : rawName;
+  }
 
   Future<void> _saveGame() async {
     try {
@@ -209,20 +246,27 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
     BotDifficulty selectedDiff = difficulty;
 
     final List<TextEditingController> controllers = List.generate(4, (i) {
+      final bool isSlotBot = i < isBot.length ? isBot[i] : i > 0;
+      if (isSlotBot) {
+        return TextEditingController(text: tr('Бот', 'Bot'));
+      }
       String defaultName;
-      if (i < playerNames.length) {
+      if (i < playerNames.length &&
+          !playerNames[i].startsWith('Бот') &&
+          !playerNames[i].startsWith('Bot') &&
+          !playerNames[i].startsWith('Игрок') &&
+          !playerNames[i].startsWith('Player')) {
         defaultName = playerNames[i];
       } else {
-        defaultName = i == 0 ? tr('Игрок 1', 'Player 1') : tr('Бот $i', 'Bot $i');
+        defaultName = i == 0 ? 'OOA' : tr('Игрок ${i + 1}', 'Player ${i + 1}');
       }
       return TextEditingController(text: defaultName);
     });
-
     final List<bool> slotIsBot = List.generate(4, (i) {
-      if (i < isBot.length) return isBot[i];
+    if (i < isBot.length) return isBot[i];
       return i > 0;
     });
-
+    final List<FocusNode> focusNodes = List.generate(4, (_) => FocusNode());
     void applyLanguageNames(bool en) {
       isEnglish = en;
       for (int i = 0; i < 4; i++) {
@@ -230,25 +274,25 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
         if (en) {
           if (txt.startsWith('Игрок ')) {
             controllers[i].text = 'Player ${txt.substring(6)}';
-          } else if (txt.startsWith('Бот ')) {
-            controllers[i].text = 'Bot ${txt.substring(4)}';
+          } else if (txt.startsWith('Бот')) {
+            controllers[i].text = 'Bot';
           }
         } else {
           if (txt.startsWith('Player ')) {
             controllers[i].text = 'Игрок ${txt.substring(7)}';
-          } else if (txt.startsWith('Bot ')) {
-            controllers[i].text = 'Бот ${txt.substring(4)}';
+          } else if (txt.startsWith('Bot')) {
+            controllers[i].text = 'Бот';
           }
         }
       }
     }
+
     setState(() => isGameStarted = false);
     showDialog(
       context: context,
       barrierDismissible: !isInitial,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          backgroundColor: Colors.blueGrey.shade900,
           title: Text(
             isInitial
                 ? tr('Настройка игры', 'Game Setup')
@@ -397,6 +441,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
                           Expanded(
                             child: TextField(
                               controller: controllers[i],
+                              focusNode: focusNodes[i],
                               enabled: !slotIsBot[i],
                               style: TextStyle(
                                 color: slotIsBot[i] ? Colors.white54 : Colors.white,
@@ -420,12 +465,13 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
                             onPressed: (btnIdx) {
                               setDialogState(() {
                                 slotIsBot[i] = btnIdx == 1;
-                                final txt = controllers[i].text.trim();
                                 if (slotIsBot[i]) {
-                                  controllers[i].text = tr('Бот ${i + 1}', 'Bot ${i + 1}');
-                                } else if (!slotIsBot[i] &&
-                                    (txt.startsWith('Бот') || txt.startsWith('Bot'))) {
-                                  controllers[i].text = tr('Игрок ${i + 1}', 'Player ${i + 1}');
+                                  controllers[i].text = tr('Бот', 'Bot');
+                                } else {
+                                  controllers[i].clear();
+                                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                                    focusNodes[i].requestFocus();
+                                  });
                                 }
                               });
                             },
@@ -621,12 +667,14 @@ SoundFX.alert();
 return;
 }
 final finalNames = List.generate(selectedCount, (i) {
-final raw = controllers[i].text.trim();
-return raw.isEmpty
-? (slotIsBot[i]
-? tr('Бот ${i + 1}', 'Bot ${i + 1}')
-: tr('Игрок ${i + 1}', 'Player ${i + 1}'))
-: raw;
+  final raw = controllers[i].text.trim();
+  if (slotIsBot[i]) {
+    return tr('Бот', 'Bot');
+  }
+  if (raw.isEmpty) {
+    return i == 0 ? 'OOA' : tr('Игрок ${i + 1}', 'Player ${i + 1}');
+  }
+  return raw;
 });
 final finalBots = slotIsBot.take(selectedCount).toList();
 Navigator.pop(ctx);
@@ -937,7 +985,8 @@ freeParkingPot = 0;
 
 }
 } else if (tile.type == TileType.chance) {
-await _triggerChanceCard(p);
+  final bool alreadyHandled = await _triggerChanceCard(p);
+  if (alreadyHandled) return;
 } else if (tile.type == TileType.goToJail) {
 await SoundFX.alert();
 setState(() {
@@ -995,7 +1044,7 @@ _endTurn();
     );
     Overlay.of(context).insert(entry);
   }
-Future _triggerChanceCard(int p) async {
+Future<bool> _triggerChanceCard(int p) async {
     final int moneyBefore = money[p];
 int cardIdx = _rng.nextInt(10);
 String title = tr('ШАНС!', 'CHANCE!');
@@ -1133,7 +1182,7 @@ break;
     }
         _addLog('${tr('Шанс', 'Chance')} (${_playerName(p)}): $description');
 
-    if (!mounted) return;
+    if (!mounted) return false;
     await showDialog(
       context: context,
       barrierDismissible: false,
@@ -1167,25 +1216,26 @@ setState(() {
 positions[p] = 10;
 inJail[p] = true;
 });
-return;
+return false;
 }
-if (moveToIndex != null) {
-int oldPos = positions[p];
-setState(() {
-if (passStartBonus && moveToIndex! <= oldPos && moveToIndex != oldPos) {
-money[p] += 200;
+  if (moveToIndex != null) {
+    int oldPos = positions[p];
+    setState(() {
+      if (passStartBonus && moveToIndex! <= oldPos && moveToIndex != oldPos) {
+        money[p] += 200;
         _addLog(tr(
           '${_playerName(p)} получает +200 за прохождение Старта!',
           '${_playerName(p)} collects +200 for passing GO!',
         ));
-
-}
-positions[p] = moveToIndex!;
-});
-if (moveToIndex != 0) {
-await _handleTile(p, board[moveToIndex]);
-}
-}
+      }
+      positions[p] = moveToIndex!;
+    });
+    if (moveToIndex != 0) {
+      await _handleTile(p, board[moveToIndex]);
+      return true;
+    }
+  }
+  return false;
 }
 Future _runAuctionDialog(BoardTile tile, int starterPlayer) async {
 int currentBid = (tile.price * 0.5).round();
@@ -1307,7 +1357,6 @@ advanceBotsIfNeeded();
 setDialogState(() {});
 }
 return AlertDialog(
-backgroundColor: Colors.blueGrey.shade900,
 title: Row(
 children: [
 const Icon(Icons.gavel_rounded, color: Colors.amberAccent),
@@ -1601,7 +1650,6 @@ if (selectedPartnerTile != null && _hasMonopoly(partner, selectedPartnerTile!.gr
 wantedValue = (wantedValue * 2.5).round();
 }
 return AlertDialog(
-backgroundColor: Colors.blueGrey.shade900,
 title: Text('${tr('Сделка', 'Trade')} (${_playerName(initiator)})', style: const TextStyle(color: Colors.white, fontSize: 18)),
 content: SizedBox(
 width: 500,
@@ -1782,12 +1830,11 @@ builder: (ctx) => StatefulBuilder(
 builder: (context, setDialogState) {
 final myProps = board.where((t) => t.owner == ownerIdx).toList();
 return AlertDialog(
-backgroundColor: Colors.blueGrey.shade900,
 title: Row(
 mainAxisAlignment: MainAxisAlignment.spaceBetween,
 children: [
   Text(
-    '${tr('Улицы', 'Properties')}: ${_playerName(ownerIdx)}',
+    '${tr('Поля', 'Properties')}: ${_playerName(ownerIdx)}',
     style: const TextStyle(color: Colors.white, fontSize: 18)
   ),
   Text(
@@ -2025,12 +2072,11 @@ showDialog(
 context: context,
 barrierDismissible: false,
 builder: (ctx) => AlertDialog(
-backgroundColor: Colors.blueGrey.shade900,
-      title: Text(tr('Игра окончена', 'Game Over'), style: const TextStyle(color: Colors.white)),
-content: Text(
-      '${tr('Победитель', 'Winner')}: ${_playerName(winnerIdx)}!',
-style: TextStyle(color: _colorOf(winnerIdx), fontSize: 18, fontWeight: FontWeight.bold),
-),
+  title: Text(tr('Игра окончена', 'Game Over'), style: const TextStyle(color: Colors.white)),
+  content: Text(
+    '${tr('Победитель', 'Winner')}: ${_playerName(winnerIdx)}!',
+    style: TextStyle(color: _colorOf(winnerIdx), fontSize: 18, fontWeight: FontWeight.bold),
+  ),
 actions: [
 ElevatedButton(
 onPressed: () {
@@ -2048,7 +2094,6 @@ _confirmNewGameDialog(isInitial: true);
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.blueGrey.shade900,
         title: Row(
           children: [
             Icon(Icons.menu_book_rounded, color: Colors.amberAccent, size: 26),
@@ -2197,6 +2242,7 @@ return board.where((t) => t.owner == playerIdx).length;
         showCenterPanel: showCenterPanel,
         centerPanel: showCenterPanel ? _buildControlPanel(isCompact: false) : null,
         colorOf: _colorOf,
+        tokenLabelOf: _tokenLabelOf,
         calculateRent: _calculateRent,
         onTileTap: _showTileInfo,
       );
@@ -2536,7 +2582,7 @@ style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: color),
               ),
             ),
             Text(
-              jailed && !bankrupt ? tr('🔒 В ТЮРЬМЕ', '🔒 IN JAIL') : '${tr('Улиц', 'Props')}: $propsCount',
+              jailed && !bankrupt ? tr('🔒 В ТЮРЬМЕ', '🔒 IN JAIL') : '${tr('Поля', 'Props')}: $propsCount',
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: jailed && !bankrupt ? FontWeight.bold : FontWeight.normal,
