@@ -70,6 +70,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   List<int> positions = List.filled(2, 0);
   List<int> money = List.filled(2, 1500);
   List<bool> inJail = List.filled(2, false);
+  List<int> jailTurns = List.filled(2, 0);
   List<bool> isBankrupt = List.filled(2, false);
   int? preparingPlayerIndex; // Фишка мигает и подпрыгивает перед стартом
   int? movingPlayerIndex;    // Фишка увеличенная в пути
@@ -134,6 +135,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
         'positions': positions,
         'money': money,
         'inJail': inJail,
+        'jailTurns': jailTurns,
         'isBankrupt': isBankrupt,
         'freeParkingPot': freeParkingPot,
         'currentPlayer': currentPlayer,
@@ -173,6 +175,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
         positions = List<int>.from(data['positions']);
         money = List<int>.from(data['money']);
         inJail = List<bool>.from(data['inJail']);
+        jailTurns = List<int>.from(data['jailTurns'] ?? List.filled(playerCount, 0));
         isBankrupt = List<bool>.from(data['isBankrupt'] ?? List.filled(playerCount, false));
         freeParkingPot = data['freeParkingPot'] ?? 0;
         currentPlayer = data['currentPlayer'] ?? 0;
@@ -212,6 +215,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
       positions = List.filled(count, 0);
       money = List.filled(count, 1500);
       inJail = List.filled(count, false);
+      jailTurns = List.filled(count, 0);
       isBankrupt = List.filled(count, false);
       freeParkingPot = 0;
       currentPlayer = 0;
@@ -779,104 +783,182 @@ Color _logColorFor(String msg, bool isLatest) {
   }
   return isLatest ? Colors.white : Colors.white60;
 }
+Future<void> _payJailFine() async {
+  SoundFX.unlock();
+  if (isAnimating) return;
+  int p = currentPlayer;
+  if (!inJail[p] || money[p] < 50) return;
+
+  await SoundFX.action();
+  setState(() {
+    money[p] -= 50;
+    freeParkingPot += 50;
+    inJail[p] = false;
+    jailTurns[p] = 0;
+  });
+  _addLog(tr(
+    '${_playerName(p)} платит штраф 50 за выход из тюрьмы (фонд Парковки: $freeParkingPot).',
+    '${_playerName(p)} pays 50 fine to get out of jail (Parking pot: $freeParkingPot).',
+  ));
+  await _saveGame();
+  await _takeTurn();
+}
 
 Future _takeTurn() async {
-SoundFX.unlock();
-if (isAnimating) return;
-int p = currentPlayer;
-if (isBankrupt[p]) {
-_endTurn();
-return;
-}
-if (!isBot[p] && money[p] < 0) {
-_openMyPropertiesSheet(p);
-return;
-}
-setState(() => isAnimating = true);
-if (inJail[p]) {
+  SoundFX.unlock();
+  if (isAnimating) return;
+  int p = currentPlayer;
+  if (isBankrupt[p]) {
+    _endTurn();
+    return;
+  }
+  if (!isBot[p] && money[p] < 0) {
+    _openMyPropertiesSheet(p);
+    return;
+  }
+
+  final bool isHard = difficulty == BotDifficulty.hard;
+
+  if (inJail[p] && !isHard) {
+    setState(() => isAnimating = true);
+    _addLog(tr(
+      '${_playerName(p)} пропускает ход в тюрьме.',
+      '${_playerName(p)} skips a turn in jail.',
+    ));
+    setState(() {
+      inJail[p] = false;
+      jailTurns[p] = 0;
+    });
+    await _saveGame();
+    await SoundFX.alert();
+    await Future.delayed(const Duration(milliseconds: 900));
+    _endTurn();
+    return;
+  }
+
+  if (inJail[p] && isHard && isBot[p] && money[p] >= 250) {
+    setState(() {
+      money[p] -= 50;
+      freeParkingPot += 50;
+      inJail[p] = false;
+      jailTurns[p] = 0;
+    });
+    _addLog(tr(
+      '${_playerName(p)} платит штраф 50 и выходит из тюрьмы (фонд Парковки: $freeParkingPot).',
+      '${_playerName(p)} pays 50 fine to leave jail (Parking pot: $freeParkingPot).',
+    ));
+    await SoundFX.action();
+    await Future.delayed(const Duration(milliseconds: 400));
+  }
+
+  setState(() => isAnimating = true);
+  final bool wasInJail = inJail[p];
+
+  SoundFX.unlock();
+  SoundFX.diceRoll();
+  setState(() => isRollingDice = true);
+
+  final rollDelays = List.of([55, 65, 80, 105, 145, 190]);
+  for (final ms in rollDelays) {
+    await Future.delayed(Duration(milliseconds: ms));
+    if (!mounted) return;
+    setState(() {
+      dice1 = _rng.nextInt(6) + 1;
+      dice2 = _rng.nextInt(6) + 1;
+    });
+  }
+
+  int d1 = _rng.nextInt(6) + 1;
+  int d2 = _rng.nextInt(6) + 1;
+  setState(() {
+    dice1 = d1;
+    dice2 = d2;
+    isRollingDice = false;
+  });
+  await Future.delayed(const Duration(milliseconds: 280));
+
+  int steps = d1 + d2;
   _addLog(tr(
-    '${_playerName(p)} пропускает ход в тюрьме.',
-    '${_playerName(p)} skips a turn in jail.',
+    '${_playerName(p)} выбрасывает $d1 + $d2 = $steps',
+    '${_playerName(p)} rolls $d1 + $d2 = $steps',
   ));
+
+  if (wasInJail && isHard) {
+    if (d1 == d2) {
+      await SoundFX.playFanfare();
       setState(() {
         inJail[p] = false;
+        jailTurns[p] = 0;
       });
-      await _saveGame();
-      await SoundFX.alert();
-      await Future.delayed(const Duration(milliseconds: 900));
-      _endTurn();
-      return;
-}
-SoundFX.unlock();
-
-    SoundFX.diceRoll();
-    setState(() => isRollingDice = true);
-
-    final rollDelays = List.of([55, 65, 80, 105, 145, 190]);
-
-    for (final ms in rollDelays) {
-      await Future.delayed(Duration(milliseconds: ms));
-      if (!mounted) return;
-      setState(() {
-        dice1 = _rng.nextInt(6) + 1;
-        dice2 = _rng.nextInt(6) + 1;
-      });
-    }
-
-    int d1 = _rng.nextInt(6) + 1;
-    int d2 = _rng.nextInt(6) + 1;
-    setState(() {
-      dice1 = d1;
-      dice2 = d2;
-      isRollingDice = false;
-    });
-    await Future.delayed(const Duration(milliseconds: 280));
-
-int steps = d1 + d2;
-    _addLog(tr(
-      '${_playerName(p)} выбрасывает $d1 + $d2 = $steps',
-      '${_playerName(p)} rolls $d1 + $d2 = $steps',
-    ));
-
-    // 1. Фишка 3 раза мигает и подпрыгивает перед началом движения
-    for (int b = 0; b < 3; b++) {
-      setState(() => preparingPlayerIndex = p);
-      await Future.delayed(const Duration(milliseconds: 110));
-      setState(() => preparingPlayerIndex = null);
-      await Future.delayed(const Duration(milliseconds: 90));
-    }
-
-    // 2. Увеличиваем фишку и двигаем по клеткам
-    setState(() => movingPlayerIndex = p);
-    await Future.delayed(const Duration(milliseconds: 120));
-
-    for (int i = 0; i < steps; i++) {
-      await Future.delayed(const Duration(milliseconds: 160));
-      await SoundFX.step();
-      final int nextPos = (positions[p] + 1) % 40;
-      setState(() {
-        positions[p] = nextPos;
-        if (nextPos == 0) {
-          money[p] += 200;
-          _addLog(tr(
-            '${_playerName(p)} проходит СТАРТ и получает +200!',
-            '${_playerName(p)} passes GO and collects +200!',
-          ));
-        }
-      });
-
-      // Если фишка наступила на СТАРТ — делаем паузу, чисто проигрываем звук +200 и идём дальше
-      if (nextPos == 0) {
-        await Future.delayed(const Duration(milliseconds: 150));
-        await SoundFX.coinBonus();
-        await Future.delayed(const Duration(milliseconds: 350));
+      _addLog(tr(
+        'ДУБЛЬ! ${_playerName(p)} выходит из тюрьмы бесплатно!',
+        'DOUBLES! ${_playerName(p)} gets out of jail for free!',
+      ));
+    } else {
+      final int attempt = jailTurns[p] + 1;
+      if (attempt < 3) {
+        await SoundFX.alert();
+        setState(() => jailTurns[p] = attempt);
+        _addLog(tr(
+          'Дубль не выпал (попытка $attempt из 3). ${_playerName(p)} остаётся в тюрьме.',
+          'No doubles (attempt $attempt of 3). ${_playerName(p)} stays in jail.',
+        ));
+        await Future.delayed(const Duration(milliseconds: 700));
+        _endTurn();
+        return;
+      } else {
+        await SoundFX.alert();
+        setState(() {
+          money[p] -= 50;
+          freeParkingPot += 50;
+          inJail[p] = false;
+          jailTurns[p] = 0;
+        });
+        _addLog(tr(
+          '3-я попытка без дубля: ${_playerName(p)} платит обязательный штраф 50 и выходит (фонд Парковки: $freeParkingPot).',
+          '3rd attempt without doubles: ${_playerName(p)} pays mandatory 50 fine and leaves jail (Parking pot: $freeParkingPot).',
+        ));
       }
     }
-    // 3. Пауза на финише и возврат фишки к стандартному размеру
-    await Future.delayed(const Duration(milliseconds: 220));
-    setState(() => movingPlayerIndex = null);
-    await _handleTile(p, board[positions[p]]);
   }
+
+  for (int b = 0; b < 3; b++) {
+    setState(() => preparingPlayerIndex = p);
+    await Future.delayed(const Duration(milliseconds: 110));
+    setState(() => preparingPlayerIndex = null);
+    await Future.delayed(const Duration(milliseconds: 90));
+  }
+
+  setState(() => movingPlayerIndex = p);
+  await Future.delayed(const Duration(milliseconds: 120));
+
+  for (int i = 0; i < steps; i++) {
+    await Future.delayed(const Duration(milliseconds: 160));
+    await SoundFX.step();
+    final int nextPos = (positions[p] + 1) % 40;
+    setState(() {
+      positions[p] = nextPos;
+      if (nextPos == 0) {
+        money[p] += 200;
+        _addLog(tr(
+          '${_playerName(p)} проходит СТАРТ и получает +200!',
+          '${_playerName(p)} passes GO and collects +200!',
+        ));
+      }
+    });
+
+    if (nextPos == 0) {
+      await Future.delayed(const Duration(milliseconds: 150));
+      await SoundFX.coinBonus();
+      await Future.delayed(const Duration(milliseconds: 350));
+    }
+  }
+
+  await Future.delayed(const Duration(milliseconds: 220));
+  setState(() => movingPlayerIndex = null);
+  await _handleTile(p, board[positions[p]]);
+}
+
 Future _handleTile(int p, BoardTile tile) async {
 if (tile.type == TileType.property) {
 if (tile.owner == null) {
@@ -1003,16 +1085,16 @@ freeParkingPot = 0;
   final bool alreadyHandled = await _triggerChanceCard(p);
   if (alreadyHandled) return;
 } else if (tile.type == TileType.goToJail) {
-await SoundFX.alert();
-setState(() {
-positions[p] = 10;
-inJail[p] = true;
-});
-    _addLog(tr(
-      '${_playerName(p)} отправляется в тюрьму!',
-      '${_playerName(p)} goes to jail!',
-    ));
-
+  await SoundFX.alert();
+  setState(() {
+    positions[p] = 10;
+    inJail[p] = true;
+    jailTurns[p] = 0;
+  });
+  _addLog(tr(
+    '${_playerName(p)} отправляется в тюрьму!',
+    '${_playerName(p)} goes to jail!',
+  ));
 }
 if (isBot[p]) {
 _botManageProperties(p);
@@ -1227,11 +1309,12 @@ style: ElevatedButton.styleFrom(backgroundColor: Colors.orange.shade800, foregro
       ), // AlertDialog
     );
 if (cardIdx == 9) {
-setState(() {
-positions[p] = 10;
-inJail[p] = true;
-});
-return false;
+  setState(() {
+    positions[p] = 10;
+    inJail[p] = true;
+    jailTurns[p] = 0;
+  });
+  return false;
 }
   if (moveToIndex != null) {
     int oldPos = positions[p];
@@ -2183,8 +2266,12 @@ _confirmNewGameDialog(isInitial: true);
                 _ruleSection(
                   tr('🔒 Тюрьма', '🔒 Jail'),
                   tr(
-                    'Попав на клетку «В ТЮРЬМУ!» или вытянув арест в «Шансе», игрок переносится на клетку тюрьмы (на его карточке появляется 🔒) и пропускает свой следующий ход.',
-                    'Landing on "GO TO JAIL" or drawing an arrest card in "Chance" sends you to Jail (🔒 badge appears) and skips your next turn.',
+                    '• Попав на клетку «В ТЮРЬМУ!» или вытянув карту ареста в «Шансе», игрок переносится в тюрьму (на его карточке появляется 🔒).\n'
+                    '• На уровне «Простой» игрок просто пропускает свой следующий ход.\n'
+                    '• На уровне «Сложный» в начале хода можно сразу заплатить штраф 50 (деньги идут в фонд «Парковки») и бросить кубики, либо до 3 ходов пытаться выбросить дубль для бесплатного выхода. После 3-й неудачной попытки штраф 50 списывается автоматически, и игрок делает ход.',
+                    '• Landing on "GO TO JAIL" or drawing an arrest card in "Chance" sends you to Jail (🔒 badge appears).\n'
+                    '• In "Easy" mode, you simply skip your next turn.\n'
+                    '• In "Hard" mode, at the start of your turn you can pay a 50 fine (goes to the "Parking" pot) and roll immediately, or try up to 3 turns to roll doubles for a free exit. After 3 failed attempts, the 50 fine is paid automatically and you move.',
                   ),
                 ),
               ],
@@ -2427,42 +2514,90 @@ children: [
   const SizedBox(width: 12),
 
 Expanded(
-child: ElevatedButton.icon(
-  onPressed: (humanTurn && !isAnimating)
-    ? () {
-      SoundFX.step();
-      _takeTurn();
-    }
-    : null,
-    icon: Icon(
-      inDebt
-      ? Icons.warning_amber_rounded
-      : (jailedTurn ? Icons.lock_clock : Icons.casino),
-      size: 22,
-    ),
-                      label: Text(
-                        inDebt
-                            ? tr('ПОГАСИТЬ ДОЛГ', 'PAY DEBT')
-                            : (jailedTurn
-                                ? tr('ПРОПУСТИТЬ ХОД', 'SKIP TURN')
-                                : (humanTurn
-                                    ? '${tr('БРОСИТЬ', 'ROLL')} (${_playerName(currentPlayer)})'
-                                    : '${tr('ХОД:', 'TURN:')} ${_playerName(currentPlayer)}')),
-                        textAlign: TextAlign.center,
-                      ),
-
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: inDebt
-                        ? Colors.orange.shade800
-                        : (jailedTurn ? Colors.red.shade700 : Colors.teal.shade600),
-foregroundColor: Colors.white,
-disabledBackgroundColor: Colors.blueGrey.shade700,
-disabledForegroundColor: Colors.white54,
-padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-),
-),
+  child: (jailedTurn && difficulty == BotDifficulty.hard)
+      ? Row(
+          children: [
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: !isAnimating
+                    ? () {
+                        SoundFX.step();
+                        _takeTurn();
+                      }
+                    : null,
+                icon: const Icon(Icons.casino, size: 20),
+                label: Text(
+                  '${tr('ДУБЛЬ', 'DOUBLES')} (${jailTurns[currentPlayer] + 1}/3)',
+                  textAlign: TextAlign.center,
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.teal.shade600,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: Colors.blueGrey.shade700,
+                  disabledForegroundColor: Colors.white54,
+                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: (!isAnimating && money[currentPlayer] >= 50) ? _payJailFine : null,
+                icon: const Icon(Icons.lock_open_rounded, size: 20),
+                label: Text(
+                  tr('ВЫЙТИ (-50)', 'PAY 50'),
+                  textAlign: TextAlign.center,
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.amber.shade800,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: Colors.blueGrey.shade700,
+                  disabledForegroundColor: Colors.white54,
+                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+          ],
+        )
+      : ElevatedButton.icon(
+          onPressed: (humanTurn && !isAnimating)
+              ? () {
+                  SoundFX.step();
+                  _takeTurn();
+                }
+              : null,
+          icon: Icon(
+            inDebt
+                ? Icons.warning_amber_rounded
+                : (jailedTurn ? Icons.lock_clock : Icons.casino),
+            size: 22,
+          ),
+          label: Text(
+            inDebt
+                ? tr('ПОГАСИТЬ ДОЛГ', 'PAY DEBT')
+                : (jailedTurn
+                    ? tr('ПРОПУСТИТЬ ХОД', 'SKIP TURN')
+                    : (humanTurn
+                        ? '${tr('БРОСИТЬ', 'ROLL')} (${_playerName(currentPlayer)})'
+                        : '${tr('ХОД:', 'TURN:')} ${_playerName(currentPlayer)}')),
+            textAlign: TextAlign.center,
+          ),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: inDebt
+                ? Colors.orange.shade800
+                : (jailedTurn ? Colors.red.shade700 : Colors.teal.shade600),
+            foregroundColor: Colors.white,
+            disabledBackgroundColor: Colors.blueGrey.shade700,
+            disabledForegroundColor: Colors.white54,
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+          ),
+        ),
 ),
 ],
 ),
