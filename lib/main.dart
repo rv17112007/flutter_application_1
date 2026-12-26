@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'models/board_tile.dart';
@@ -9,8 +10,11 @@ import 'models/board_grid.dart';
 import 'models/fireworks_overlay.dart';
 import 'models/game_widgets.dart';
 
-void main() => runApp(const MonopolyApp());
-
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  runApp(const MonopolyApp());
+}
 class MonopolyApp extends StatelessWidget {
   const MonopolyApp({super.key});
   @override
