@@ -50,6 +50,13 @@ class BoardGridWidget extends StatelessWidget {
     return null;
   }
 
+  (int row, int col) _boardIndexToGridCoords(int bIdx) {
+    if (bIdx <= 10) return (10, 10 - bIdx);
+    if (bIdx <= 20) return (20 - bIdx, 0);
+    if (bIdx <= 30) return (0, bIdx - 20);
+    return (bIdx - 30, 10);
+  }
+
   Widget _buildHousesIndicator(int houses) {
     if (houses == 0) return const SizedBox.shrink();
     if (houses == 5) {
@@ -93,19 +100,17 @@ class BoardGridWidget extends StatelessWidget {
         if (!isBankrupt[i] && positions[i] == bIdx) i
     ];
     if (present.isEmpty) return const SizedBox.shrink();
-    double size = present.length > 2 ? 15 : 20;
     return Wrap(
       alignment: WrapAlignment.center,
       spacing: 2,
       runSpacing: 2,
       children: present.map((i) {
-        final bool isMoving = movingPlayerIndex == i;
         final bool isActive = isGameStarted && currentPlayer == i;
         final bool isPreparing = preparingPlayerIndex == i;
         return PlayerTokenWidget(
           baseColor: colorOf(i),
-          size: size,
-          isMoving: isMoving,
+          size: 22,
+          isMoving: false,
           isActive: isActive,
           isPreparing: isPreparing,
           label: tokenLabelOf(i),
@@ -114,201 +119,159 @@ class BoardGridWidget extends StatelessWidget {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final double cellWidth = constraints.maxWidth / 11;
-        final double cellHeight = constraints.maxHeight / 11;
-        final double cellAspectRatio = cellWidth / cellHeight;
-        return Stack(
-          children: [
-            Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
-                boxShadow: const [
+
+
+  Widget _buildTileCard(int bIdx, {required bool isSteppedOn}) {
+    final BoardTile tile = board[bIdx];
+    return GestureDetector(
+      onTap: () => onTileTap(tile),
+      child: Container(
+        margin: const EdgeInsets.all(1.5),
+        decoration: BoxDecoration(
+          color: tile.isMortgaged ? Colors.grey.shade300 : Colors.white,
+          borderRadius: BorderRadius.circular(4),
+          boxShadow: isSteppedOn
+              ? [
                   BoxShadow(
-                    color: Colors.black87,
-                    blurRadius: 18,
-                    offset: Offset(0, 14),
+                    color: Colors.amberAccent.withValues(alpha: 0.95),
+                    blurRadius: 14,
+                    spreadRadius: 3,
                   ),
-                ],
-              ),
-              child: GridView.builder(
-                clipBehavior: Clip.none,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 11,
-                  childAspectRatio: cellAspectRatio,
-                ),
-                itemCount: 121,
-                itemBuilder: (context, index) {
-                  int row = index ~/ 11;
-                  int col = index % 11;
-                  int? bIdx = _gridIndexToBoardIndex(row, col);
-                  if (bIdx == null) return const SizedBox.shrink();
-                  BoardTile tile = board[bIdx];
-                  final bool isSteppedOn =
-                      (movingPlayerIndex != null && positions[movingPlayerIndex!] == bIdx) ||
-                      (isGameStarted && positions[currentPlayer] == bIdx);
-                  return GestureDetector(
-                    onTap: () => onTileTap(tile),
-                    child: Container(
-                      margin: const EdgeInsets.all(1.5),
-                    decoration: BoxDecoration(
-                      color: tile.isMortgaged ? Colors.grey.shade300 : Colors.white,
-                      borderRadius: BorderRadius.circular(4),
-                      boxShadow: isSteppedOn
-                        ? [
-                          BoxShadow(
-                            color: Colors.amberAccent.withValues(alpha: 0.9),
-                            blurRadius: 10,
-                            spreadRadius: 2,
+                  const BoxShadow(
+                    color: Colors.black54,
+                    blurRadius: 10,
+                    offset: Offset(0, 4),
+                  ),
+                ]
+              : null,
+          border: Border.all(
+            color: tile.owner != null
+                ? colorOf(tile.owner!)
+                : Colors.grey.shade500,
+            width: tile.owner != null ? 4.0 : 2.0,
+          ),
+        ),
+        child: Container(
+          decoration: tile.owner != null
+              ? BoxDecoration(
+                  border: Border.all(color: Colors.black, width: 1.2),
+                )
+              : null,
+          child: Column(
+            children: [
+              if (tile.type == TileType.property)
+                Container(
+                  height: 12,
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: tile.color,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(2),
+                    ),
+                  ),
+                  child: tile.isMortgaged
+                      ? Text(
+                          tr('ЗАЛОГ', 'MORTG'),
+                          style: const TextStyle(
+                            fontSize: 7,
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
                           ),
-                        ]
-                        : null,
-                        border: Border.all(
-                          color: tile.owner != null
-                              ? colorOf(tile.owner!)
-                              : Colors.grey.shade500,
-                          width: tile.owner != null ? 4.0 : 2.0,
-                        ),
-                      ),
-                      child: Container(
-                        decoration: tile.owner != null
-                            ? BoxDecoration(
-                                border: Border.all(color: Colors.black, width: 1.2),
-                              )
-                            : null,
-                        child: Column(
+                        )
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            if (tile.type == TileType.property)
-                              Container(
-                                height: 12,
-                                padding: const EdgeInsets.symmetric(horizontal: 3),
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: tile.color,
-                                  borderRadius: const BorderRadius.vertical(
-                                    top: Radius.circular(2),
-                                  ),
-                                ),
-                                child: tile.isMortgaged
-                                    ? Text(
-                                        tr('ЗАЛОГ', 'MORTG'),
-                                        style: const TextStyle(
-                                          fontSize: 7,
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      )
-                                          : Row(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.spaceBetween,
-                                            children: [
-                                              Expanded(
-                                                child: _buildHousesIndicator(tile.houses),
-                                              ),
-                                              Text(
-                                                tile.owner == null
-                                                    ? '${tile.price}'
-                                                    : 'R:${calculateRent(tile)}',
-                                                style: const TextStyle(
-                                                  fontSize: 9.5,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: Colors.white,
-                                                  shadows: [
-                                                    Shadow(
-                                                      color: Colors.black,
-                                                      offset: Offset(0.5, 0.8),
-                                                      blurRadius: 2,
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ],
-                                          )
-                              ),
                             Expanded(
-                              child: Padding(
-                                padding: (tile.type == TileType.chance ||
-                                        tile.type == TileType.goToJail ||
-                                        tile.type == TileType.jail ||
-                                        tile.type == TileType.start ||
-                                        tile.type == TileType.parking ||
-                                        tile.type == TileType.tax ||
-                                        tile.imagePath != null)
-                                    ? EdgeInsets.zero
-                                    : const EdgeInsets.symmetric(
-                                        horizontal: 2,
-                                        vertical: 1,
-                                      ),
-                                child: switch (tile.type) {
-                                  TileType.chance =>
-                                    AnimatedChanceIcon(imagePath: tile.imagePath),
-                                  TileType.goToJail =>
-                                    AnimatedGoToJailIcon(imagePath: tile.imagePath),
-                                  TileType.jail => AnimatedJailIcon(
-                                      imagePath: tile.imagePath,
-hasPrisoners: inJail.any((isIn) => isIn),
-),
-TileType.start => const AnimatedStartIcon(),
-TileType.parking => const AnimatedParkingIcon(),
-TileType.tax => AnimatedTaxIcon(title: tile.name),
-_ => tile.imagePath != null
-                                  ? ClipRect(
-                                      clipBehavior: isSteppedOn
-                                          ? Clip.none
-                                          : Clip.hardEdge,
-                                      child: AnimatedScale(
-                                        scale: isSteppedOn ? 2.00 : 1.15,
-                                        duration: Duration(
-                                          milliseconds: isSteppedOn ? 100 : 350,
-                                        ),
-                                        curve: isSteppedOn
-                                            ? Curves.easeOutBack
-                                            : Curves.easeInOut,
-                                        child: Transform.scale(
-                                          scaleX: 1.00,
-                                          scaleY: 1.00,
-                                          child: Image.asset(
-                                            tile.imagePath!,
-                                            fit: BoxFit.contain,
-                                            width: double.infinity,
-                                            height: double.infinity,
-                                          ),
-                                        ),
-                                      ),
-                                    )
-    : Text(
-tile.name,
-textAlign: TextAlign.center,
-style: const TextStyle(
-color: Colors.black87,
-fontSize: 9,
-fontWeight: FontWeight.w600,
-letterSpacing: -0.4,
-height: 1.05,
-),
-maxLines: 2,
-overflow: TextOverflow.ellipsis,
-),
-},
-),
-),
-if (tile.type == TileType.parking && freeParkingPot > 0)
-Container(
-margin: const EdgeInsets.only(bottom: 2),
-padding: const EdgeInsets.symmetric(
-horizontal: 4,
-vertical: 1,
-),
-decoration: BoxDecoration(
-color: Colors.amber.shade700,
-borderRadius: BorderRadius.circular(4),
-),
-child: Text(
-'+$freeParkingPot',
+                              child: _buildHousesIndicator(tile.houses),
+                            ),
+                            Text(
+                              tile.owner == null
+                                  ? '${tile.price}'
+                                  : 'R:${calculateRent(tile)}',
+                              style: const TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.white,
+                                shadows: [
+                                  Shadow(
+                                    color: Colors.black,
+                                    offset: Offset(0.5, 0.8),
+                                    blurRadius: 2,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
+              Expanded(
+                child: Padding(
+                  padding: (tile.type == TileType.chance ||
+                          tile.type == TileType.goToJail ||
+                          tile.type == TileType.jail ||
+                          tile.type == TileType.start ||
+                          tile.type == TileType.parking ||
+                          tile.type == TileType.tax ||
+                          tile.imagePath != null)
+                      ? EdgeInsets.zero
+                      : const EdgeInsets.symmetric(
+                          horizontal: 2,
+                          vertical: 1,
+                        ),
+                  child: switch (tile.type) {
+                    TileType.chance =>
+                      AnimatedChanceIcon(imagePath: tile.imagePath),
+                    TileType.goToJail =>
+                      AnimatedGoToJailIcon(imagePath: tile.imagePath),
+                    TileType.jail => AnimatedJailIcon(
+                        imagePath: tile.imagePath,
+                        hasPrisoners: inJail.any((isIn) => isIn),
+                      ),
+                    TileType.start => const AnimatedStartIcon(),
+                    TileType.parking => const AnimatedParkingIcon(),
+                    TileType.tax => AnimatedTaxIcon(title: tile.name),
+                    _ => tile.imagePath != null
+                        ? ClipRect(
+                            child: Padding(
+                              padding: const EdgeInsets.all(2.0),
+                              child: Image.asset(
+                                tile.imagePath!,
+                                fit: BoxFit.contain,
+                                width: double.infinity,
+                                height: double.infinity,
+                              ),
+                            ),
+                          )
+                        : Text(
+                            tile.name,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.black87,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: -0.4,
+                              height: 1.05,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                  },
+                ),
+              ),
+              if (tile.type == TileType.parking && freeParkingPot > 0)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.shade700,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    '+$freeParkingPot',
 style: const TextStyle(
 fontSize: 8,
 fontWeight: FontWeight.bold,
@@ -322,6 +285,53 @@ _buildTokensOnTile(bIdx),
 ),
 ),
 );
+}
+@override
+Widget build(BuildContext context) {
+return LayoutBuilder(
+builder: (context, constraints) {
+final double cellWidth = constraints.maxWidth / 11;
+final double cellHeight = constraints.maxHeight / 11;
+final double cellAspectRatio = cellWidth / cellHeight;
+final int? activeTileIdx = movingPlayerIndex != null
+? positions[movingPlayerIndex!]
+: (isGameStarted ? positions[currentPlayer] : null);
+Alignment alignmentForCoords(int row, int col) {
+final double ax = col == 0 ? -1.0 : (col == 10 ? 1.0 : 0.0);
+final double ay = row == 0 ? -1.0 : (row == 10 ? 1.0 : 0.0);
+return Alignment(ax, ay);
+}
+return Stack(
+clipBehavior: Clip.none,
+children: [
+Container(
+decoration: BoxDecoration(
+borderRadius: BorderRadius.circular(10),
+boxShadow: const [
+BoxShadow(
+color: Colors.black87,
+blurRadius: 18,
+offset: Offset(0, 14),
+),
+],
+),
+child: GridView.builder(
+clipBehavior: Clip.none,
+physics: const NeverScrollableScrollPhysics(),
+gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+crossAxisCount: 11,
+childAspectRatio: cellAspectRatio,
+),
+itemCount: 121,
+itemBuilder: (context, index) {
+int row = index ~/ 11;
+int col = index % 11;
+int? bIdx = _gridIndexToBoardIndex(row, col);
+if (bIdx == null) return const SizedBox.shrink();
+if (bIdx == activeTileIdx) {
+return const SizedBox.shrink();
+}
+return _buildTileCard(bIdx, isSteppedOn: false);
 },
 ),
 ),
@@ -410,6 +420,26 @@ letterSpacing: 5,
 ),
 ),
 ),
+),
+if (activeTileIdx != null)
+Builder(
+builder: (context) {
+final (row, col) = _boardIndexToGridCoords(activeTileIdx);
+final bool isMoving = movingPlayerIndex != null;
+return Positioned(
+left: col * cellWidth,
+top: row * cellHeight,
+width: cellWidth,
+height: cellHeight,
+child: AnimatedScale(
+scale: isMoving ? 1.45 : 1.25,
+alignment: alignmentForCoords(row, col),
+duration: Duration(milliseconds: isMoving ? 100 : 250),
+curve: Curves.easeOutBack,
+child: _buildTileCard(activeTileIdx, isSteppedOn: true),
+),
+);
+},
 ),
 ],
 );

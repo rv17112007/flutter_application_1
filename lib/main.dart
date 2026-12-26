@@ -765,6 +765,17 @@ logs.insert(0, msg);
 if (logs.length > 50) logs.removeLast();
 });
 }
+Color _logColorFor(String msg, bool isLatest) {
+  for (int i = 0; i < playerCount; i++) {
+    final name = _playerName(i);
+    if (msg.contains(name)) {
+      final base = _colorOf(i);
+      return isLatest ? base : base.withValues(alpha: 0.72);
+    }
+  }
+  return isLatest ? Colors.white : Colors.white60;
+}
+
 Future _takeTurn() async {
 SoundFX.unlock();
 if (isAnimating) return;
@@ -2250,41 +2261,29 @@ return board.where((t) => t.owner == playerIdx).length;
 
     return Scaffold(
       backgroundColor: Colors.blueGrey.shade900,
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final bool isCompactOrPortrait =
-                constraints.maxWidth < constraints.maxHeight || constraints.maxWidth < 760;
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final bool isCompactOrPortrait =
+              constraints.maxWidth < constraints.maxHeight || constraints.maxWidth < 760;
 
-            if (isCompactOrPortrait) {
-              return Padding(
-                padding: const EdgeInsets.all(6.0),
-                child: Column(
-                  children: [
-                    AspectRatio(
-                      aspectRatio: 1.0,
-                      child: buildBoard(showCenterPanel: false),
-                    ),
-                    const SizedBox(height: 6),
-                    Expanded(
-                      child: _buildControlPanel(isCompact: true),
-                    ),
-                  ],
+          if (isCompactOrPortrait) {
+            return Column(
+              children: [
+                AspectRatio(
+                  aspectRatio: 1.0,
+                  child: buildBoard(showCenterPanel: false),
                 ),
-              );
-            }
-
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(6.0),
-                child: AspectRatio(
-                  aspectRatio: 4 / 3,
-                  child: buildBoard(showCenterPanel: true),
+                Expanded(
+                  child: _buildControlPanel(isCompact: true),
                 ),
-              ),
+              ],
             );
-          },
-        ),
+          }
+
+          return SizedBox.expand(
+            child: buildBoard(showCenterPanel: true),
+          );
+        },
       ),
     );
   }
@@ -2295,18 +2294,21 @@ Widget _buildControlPanel({bool isCompact = false}) {
   bool jailedTurn = humanTurn && inJail[currentPlayer];
   bool canOpenProps = !isAnimating && humanTurn && _countProperties(currentPlayer) > 0;
   bool hasTradePartner = [
-for (int i = 0; i < playerCount; i++)
-if (i != currentPlayer && !isBankrupt[i] && _countProperties(i) > 0) i
-].isNotEmpty;
-bool canOpenTrade = !isAnimating && humanTurn && _countProperties(currentPlayer) > 0 && hasTradePartner;
-return Container(
-      padding: EdgeInsets.all(isCompact ? 8 : 12),
-decoration: BoxDecoration(
-color: Colors.blueGrey.shade900.withValues(alpha: 0.82),
-borderRadius: BorderRadius.circular(16),
-border: Border.all(color: Colors.blueGrey.shade700, width: 1.5),
-),
-child: Column(
+    for (int i = 0; i < playerCount; i++)
+      if (i != currentPlayer && !isBankrupt[i] && _countProperties(i) > 0) i
+  ].isNotEmpty;
+  bool canOpenTrade = !isAnimating && humanTurn && _countProperties(currentPlayer) > 0 && hasTradePartner;
+  return Container(
+    padding: EdgeInsets.all(isCompact ? 8 : 12),
+    decoration: BoxDecoration(
+      color: Colors.blueGrey.shade900.withValues(alpha: 0.82),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(
+        color: Colors.amberAccent,
+        width: 1.0,
+      ),
+    ),
+    child: Column(
 crossAxisAlignment: CrossAxisAlignment.stretch,
 children: [
             Row(
@@ -2513,21 +2515,22 @@ const SizedBox(height: 8),
 
 Divider(height: 8, color: Colors.blueGrey.shade700),
 Expanded(
-child: ListView.builder(
-itemCount: logs.length,
-itemBuilder: (context, i) => Padding(
-padding: const EdgeInsets.symmetric(vertical: 2),
-child: Text(
-'• ${logs[i]}',
-style: TextStyle(
-fontSize: 12,
-fontWeight: i == 0 ? FontWeight.w600 : FontWeight.normal,
-color: i == 0 ? Colors.white : Colors.white60,
+  child: ListView.builder(
+    itemCount: logs.length,
+    itemBuilder: (context, i) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Text(
+        '• ${logs[i]}',
+        style: TextStyle(
+          fontSize: i == 0 ? 15 : 12,
+          fontWeight: i == 0 ? FontWeight.w600 : FontWeight.normal,
+          color: _logColorFor(logs[i], i == 0),
+        ),
+      ),
+    ),
+  ),
 ),
-),
-),
-),
-),
+
 ],
 ),
 );
