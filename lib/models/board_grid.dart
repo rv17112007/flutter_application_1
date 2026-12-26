@@ -109,7 +109,7 @@ class BoardGridWidget extends StatelessWidget {
         final bool isPreparing = preparingPlayerIndex == i;
         return PlayerTokenWidget(
           baseColor: colorOf(i),
-          size: 22,
+          size: 24,
           isMoving: false,
           isActive: isActive,
           isPreparing: isPreparing,
@@ -118,8 +118,6 @@ class BoardGridWidget extends StatelessWidget {
       }).toList(),
     );
   }
-
-
 
   Widget _buildTileCard(int bIdx, {required bool isSteppedOn}) {
     final BoardTile tile = board[bIdx];
@@ -272,7 +270,7 @@ class BoardGridWidget extends StatelessWidget {
                   ),
                   child: Text(
                     '+$freeParkingPot',
-style: const TextStyle(
+                    style: const TextStyle(
 fontSize: 8,
 fontWeight: FontWeight.bold,
 color: Colors.white,
@@ -315,26 +313,26 @@ offset: Offset(0, 14),
 ),
 ],
 ),
-              child: GridView.builder(
-                padding: EdgeInsets.zero,
-                clipBehavior: Clip.none,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 11,
-                  childAspectRatio: cellAspectRatio,
-                ),
-                itemCount: 121,
-                itemBuilder: (context, index) {
-                  int row = index ~/ 11;
-                  int col = index % 11;
-                  int? bIdx = _gridIndexToBoardIndex(row, col);
-                  if (bIdx == null) return const SizedBox.shrink();
-                  if (bIdx == activeTileIdx) {
-                    return const SizedBox.shrink();
-                  }
-                  return _buildTileCard(bIdx, isSteppedOn: false);
-                },
-              ),
+child: GridView.builder(
+padding: EdgeInsets.zero,
+clipBehavior: Clip.none,
+physics: const NeverScrollableScrollPhysics(),
+gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+crossAxisCount: 11,
+childAspectRatio: cellAspectRatio,
+),
+itemCount: 121,
+itemBuilder: (context, index) {
+int row = index ~/ 11;
+int col = index % 11;
+int? bIdx = _gridIndexToBoardIndex(row, col);
+if (bIdx == null) return const SizedBox.shrink();
+if (bIdx == activeTileIdx) {
+return const SizedBox.shrink();
+}
+return _buildTileCard(bIdx, isSteppedOn: false);
+},
+),
 ),
 if (showCenterPanel)
 Center(
