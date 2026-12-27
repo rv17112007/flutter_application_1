@@ -852,40 +852,40 @@ Future _takeTurn() async {
   }
 
   setState(() => isAnimating = true);
-  final bool wasInJail = inJail[p];
+  try {
+    final bool wasInJail = inJail[p];
 
-  SoundFX.unlock();
-  SoundFX.diceRoll();
-  setState(() => isRollingDice = true);
+    SoundFX.unlock();
+    SoundFX.diceRoll();
+    setState(() => isRollingDice = true);
 
-  final rollDelays = List.of([55, 65, 80, 105, 145, 190]);
-  for (final ms in rollDelays) {
-    await Future.delayed(Duration(milliseconds: ms));
-    if (!mounted) return;
+    final rollDelays = List.of([55, 65, 80, 105, 145, 190]);
+    for (final ms in rollDelays) {
+      await Future.delayed(Duration(milliseconds: ms));
+      if (!mounted) return;
+      setState(() {
+        dice1 = _rng.nextInt(6) + 1;
+        dice2 = _rng.nextInt(6) + 1;
+      });
+    }
+
+    int d1 = _rng.nextInt(6) + 1;
+    int d2 = _rng.nextInt(6) + 1;
     setState(() {
-      dice1 = _rng.nextInt(6) + 1;
-      dice2 = _rng.nextInt(6) + 1;
+      dice1 = d1;
+      dice2 = d2;
+      isRollingDice = false;
     });
-  }
+    await Future.delayed(const Duration(milliseconds: 280));
 
-  int d1 = _rng.nextInt(6) + 1;
-  int d2 = _rng.nextInt(6) + 1;
-  setState(() {
-    dice1 = d1;
-    dice2 = d2;
-    isRollingDice = false;
-  });
-  await Future.delayed(const Duration(milliseconds: 280));
-
-  int steps = d1 + d2;
-  _addLog(tr(
-    '${_playerName(p)} выбрасывает $d1 + $d2 = $steps',
-    '${_playerName(p)} rolls $d1 + $d2 = $steps',
-  ));
+    int steps = d1 + d2;
+    _addLog(tr(
+      '${_playerName(p)} выбрасывает $d1 + $d2 = $steps',
+      '${_playerName(p)} rolls $d1 + $d2 = $steps',
+    ));
 
   if (wasInJail && isHard) {
     if (d1 == d2) {
-      await SoundFX.playFanfare();
       setState(() {
         inJail[p] = false;
         jailTurns[p] = 0;
@@ -894,6 +894,7 @@ Future _takeTurn() async {
         'ДУБЛЬ! ${_playerName(p)} выходит из тюрьмы бесплатно!',
         'DOUBLES! ${_playerName(p)} gets out of jail for free!',
       ));
+      SoundFX.action();
     } else {
       final int attempt = jailTurns[p] + 1;
       if (attempt < 3) {
@@ -954,9 +955,17 @@ Future _takeTurn() async {
     }
   }
 
-  await Future.delayed(const Duration(milliseconds: 220));
-  setState(() => movingPlayerIndex = null);
   await _handleTile(p, board[positions[p]]);
+  } catch (_) {
+    if (mounted) {
+      setState(() {
+        isAnimating = false;
+        isRollingDice = false;
+        movingPlayerIndex = null;
+        preparingPlayerIndex = null;
+      });
+    }
+  }
 }
 
 Future _handleTile(int p, BoardTile tile) async {

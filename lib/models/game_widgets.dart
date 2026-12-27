@@ -194,7 +194,40 @@ class PlayerTokenWidget extends StatefulWidget {
   State<PlayerTokenWidget> createState() => _PlayerTokenWidgetState();
 }
 
-class _PlayerTokenWidgetState extends State<PlayerTokenWidget> {
+class _PlayerTokenWidgetState extends State<PlayerTokenWidget>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _blinkCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _blinkCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 550),
+    );
+    if (widget.isActive && !widget.isMoving) {
+      _blinkCtrl.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PlayerTokenWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final bool shouldBlink = widget.isActive && !widget.isMoving;
+    if (shouldBlink && !_blinkCtrl.isAnimating) {
+      _blinkCtrl.repeat(reverse: true);
+    } else if (!shouldBlink && _blinkCtrl.isAnimating) {
+      _blinkCtrl.stop();
+      _blinkCtrl.reset();
+    }
+  }
+
+  @override
+  void dispose() {
+    _blinkCtrl.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final HSLColor hsl = HSLColor.fromColor(widget.baseColor);
@@ -203,39 +236,56 @@ class _PlayerTokenWidgetState extends State<PlayerTokenWidget> {
     final Color darkShade =
         hsl.withLightness((hsl.lightness - 0.25).clamp(0.0, 1.0)).toColor();
 
-    return Container(
-      width: widget.size,
-      height: widget.size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: RadialGradient(
-          center: const Alignment(-0.35, -0.35),
-          radius: 0.9,
-          colors: [
-            lightShade,
-            widget.baseColor,
-            darkShade,
-          ],
-        ),
-        border: Border.all(
-          color: widget.isActive ? Colors.amberAccent : Colors.white,
-          width: widget.isActive ? 2.2 : 1.5,
-        ),
-        boxShadow: [
-          if (widget.isActive)
-            BoxShadow(
-              color: Colors.amberAccent.withValues(alpha: 0.85),
-              blurRadius: 8,
-              spreadRadius: 1.5,
+    return AnimatedBuilder(
+      animation: _blinkCtrl,
+      builder: (context, child) {
+        final double glow =
+            (widget.isActive && !widget.isMoving) ? _blinkCtrl.value : 0.0;
+        final double bounceY = widget.isPreparing
+            ? -7.0
+            : ((widget.isActive && !widget.isMoving) ? -5.0 * glow : 0.0);
+
+        return Transform.translate(
+          offset: Offset(0, bounceY),
+          child: Container(
+            width: widget.size,
+            height: widget.size,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                center: const Alignment(-0.35, -0.35),
+                radius: 0.9,
+                colors: [
+                  lightShade,
+                  widget.baseColor,
+                  darkShade,
+                ],
+              ),
+              border: Border.all(
+                color: widget.isActive
+                    ? Color.lerp(Colors.white, Colors.amberAccent, glow)!
+                    : Colors.white,
+                width: widget.isActive ? (1.8 + 1.0 * glow) : 1.5,
+              ),
+              boxShadow: [
+                if (widget.isActive)
+                  BoxShadow(
+                    color: Colors.amberAccent.withValues(alpha: 0.35 + 0.65 * glow),
+                    blurRadius: 4 + 8 * glow,
+                    spreadRadius: 0.5 + 2.0 * glow,
+                  ),
+                const BoxShadow(
+                  color: Colors.black54,
+                  blurRadius: 3,
+                  offset: Offset(0, 2),
+                ),
+              ],
             ),
-          const BoxShadow(
-            color: Colors.black54,
-            blurRadius: 3,
-            offset: Offset(0, 2),
+            alignment: Alignment.center,
+            child: child,
           ),
-        ],
-      ),
-      alignment: Alignment.center,
+        );
+      },
       child: Text(
         widget.label,
         style: TextStyle(

@@ -191,7 +191,7 @@ List<BoardTile> _createFootballBoard() {
       color: Colors.red,
       groupId: 'red',
       price: 240, baseRent: 44, houseCost: 150,
-      imagePath: 'assets/Football/Turin_zebras.png'
+      imagePath: 'assets/Football/turin_zebras.png'
     ),
     BoardTile(
       name: tr('Арена Камп Ноу', 'Camp Nou Arena'),
