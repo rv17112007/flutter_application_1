@@ -14,6 +14,7 @@ class BoardGridWidget extends StatelessWidget {
   final int currentPlayer;
   final int? preparingPlayerIndex;
   final int? movingPlayerIndex;
+  final bool isDeclinedTile;
   final int freeParkingPot;
   final bool showCenterPanel;
   final Widget? centerPanel;
@@ -33,6 +34,7 @@ class BoardGridWidget extends StatelessWidget {
     required this.currentPlayer,
     required this.preparingPlayerIndex,
     required this.movingPlayerIndex,
+    this.isDeclinedTile = false,
     required this.freeParkingPot,
     required this.showCenterPanel,
     this.centerPanel,
@@ -92,22 +94,45 @@ class BoardGridWidget extends StatelessWidget {
         if (!isBankrupt[i] && positions[i] == bIdx) i
     ];
     if (present.isEmpty) return const SizedBox.shrink();
-    return Wrap(
-      alignment: WrapAlignment.center,
-      spacing: 2,
-      runSpacing: 2,
-      children: present.map((i) {
-        final bool isActive = isGameStarted && currentPlayer == i;
-        final bool isPreparing = preparingPlayerIndex == i;
-        return PlayerTokenWidget(
-          baseColor: colorOf(i),
-          size: 24,
-          isMoving: false,
-          isActive: isActive,
-          isPreparing: isPreparing,
-          label: tokenLabelOf(i),
-        );
-      }).toList(),
+
+    final int topPlayer = movingPlayerIndex ?? currentPlayer;
+
+    // Слева направо: сначала активный игрок (ОО), затем остальные по порядку (Бот 1, 2, 3)
+    final ordered = [
+      for (final idx in present)
+        if (idx == topPlayer) idx,
+      for (final idx in present)
+        if (idx != topPlayer) idx,
+    ];
+
+    const double tokenSize = 24.0;
+    const double step = 14.0;
+    final double totalWidth = tokenSize + (ordered.length - 1) * step;
+
+    return Center(
+      child: SizedBox(
+        width: totalWidth,
+        height: tokenSize,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            // Рисуем с конца к началу, чтобы k = 0 (активный игрок) был самым верхним слоем
+            for (int k = ordered.length - 1; k >= 0; k--)
+              Positioned(
+                left: k * step,
+                top: 0,
+                child: PlayerTokenWidget(
+                  baseColor: colorOf(ordered[k]),
+                  size: tokenSize,
+                  isMoving: false,
+                  isActive: isGameStarted && currentPlayer == ordered[k],
+                  isPreparing: preparingPlayerIndex == ordered[k],
+                  label: tokenLabelOf(ordered[k]),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -116,7 +141,7 @@ class BoardGridWidget extends StatelessWidget {
     return GestureDetector(
       onTap: () => onTileTap(tile),
       child: Container(
-        margin: const EdgeInsets.all(1.5),
+        margin: EdgeInsets.zero,
         decoration: BoxDecoration(
           color: tile.isMortgaged ? Colors.grey.shade300 : Colors.white,
           borderRadius: BorderRadius.circular(4),
@@ -147,147 +172,158 @@ class BoardGridWidget extends StatelessWidget {
                   border: Border.all(color: Colors.black, width: 1.2),
                 )
               : null,
-          child: Column(
+          child: Stack(
+            clipBehavior: Clip.none,
             children: [
-              if (tile.type == TileType.property)
-                Container(
-                  height: 12,
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: tile.color,
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(2),
+              Column(
+                children: [
+                  if (tile.type == TileType.property)
+                    Container(
+                      height: 12,
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: tile.color,
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(2),
+                        ),
+                      ),
+                      child: tile.isMortgaged
+                          ? Text(
+                              tr('ЗАЛОГ', 'MORTG'),
+                              style: const TextStyle(
+                                fontSize: 7,
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            )
+                          : Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: _buildHousesIndicator(tile.houses),
+                                ),
+                                Text(
+                                  tile.owner == null
+                                      ? '${tile.price}'
+                                      : 'R:${calculateRent(tile)}',
+                                  style: const TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: Colors.white,
+                                    shadows: [
+                                      Shadow(
+                                        color: Colors.black,
+                                        offset: Offset(0.5, 0.8),
+                                        blurRadius: 2,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  Expanded(
+                    child: Padding(
+                      padding: (tile.type == TileType.chance ||
+                              tile.type == TileType.goToJail ||
+                              tile.type == TileType.jail ||
+                              tile.type == TileType.start ||
+                              tile.type == TileType.parking ||
+                              tile.type == TileType.tax ||
+                              tile.imagePath != null)
+                          ? EdgeInsets.zero
+                          : const EdgeInsets.symmetric(
+                              horizontal: 2,
+                              vertical: 1,
+                            ),
+                      child: switch (tile.type) {
+                        TileType.chance =>
+                          AnimatedChanceIcon(imagePath: tile.imagePath),
+                        TileType.goToJail =>
+                          AnimatedGoToJailIcon(imagePath: tile.imagePath),
+                        TileType.jail => AnimatedJailIcon(
+                            imagePath: tile.imagePath,
+                            hasPrisoners: inJail.any((isIn) => isIn),
+                          ),
+                        TileType.start => const AnimatedStartIcon(),
+                        TileType.parking => const AnimatedParkingIcon(),
+                        TileType.tax => AnimatedTaxIcon(title: tile.name),
+                        _ => tile.imagePath != null
+                            ? ClipRect(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(2.0),
+                                  child: Image.asset(
+                                    tile.imagePath!,
+                                    fit: BoxFit.contain,
+                                    width: double.infinity,
+                                    height: double.infinity,
+                                  ),
+                                ),
+                              )
+                            : Text(
+                                tile.name,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: Colors.black87,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: -0.4,
+                                  height: 1.05,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                      },
                     ),
                   ),
-                  child: tile.isMortgaged
-                      ? Text(
-                          tr('ЗАЛОГ', 'MORTG'),
-                          style: const TextStyle(
-                            fontSize: 7,
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        )
-                      : Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: _buildHousesIndicator(tile.houses),
-                            ),
-                            Text(
-                              tile.owner == null
-                                  ? '${tile.price}'
-                                  : 'R:${calculateRent(tile)}',
-                              style: const TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w900,
-                                color: Colors.white,
-                                shadows: [
-                                  Shadow(
-                                    color: Colors.black,
-                                    offset: Offset(0.5, 0.8),
-                                    blurRadius: 2,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                ),
-              Expanded(
-                child: Padding(
-                  padding: (tile.type == TileType.chance ||
-                          tile.type == TileType.goToJail ||
-                          tile.type == TileType.jail ||
-                          tile.type == TileType.start ||
-                          tile.type == TileType.parking ||
-                          tile.type == TileType.tax ||
-                          tile.imagePath != null)
-                      ? EdgeInsets.zero
-                      : const EdgeInsets.symmetric(
-                          horizontal: 2,
-                          vertical: 1,
-                        ),
-                  child: switch (tile.type) {
-                    TileType.chance =>
-                      AnimatedChanceIcon(imagePath: tile.imagePath),
-                    TileType.goToJail =>
-                      AnimatedGoToJailIcon(imagePath: tile.imagePath),
-                    TileType.jail => AnimatedJailIcon(
-                        imagePath: tile.imagePath,
-                        hasPrisoners: inJail.any((isIn) => isIn),
+                  if (tile.type == TileType.parking && freeParkingPot > 0)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 1,
                       ),
-                    TileType.start => const AnimatedStartIcon(),
-                    TileType.parking => const AnimatedParkingIcon(),
-                    TileType.tax => AnimatedTaxIcon(title: tile.name),
-                    _ => tile.imagePath != null
-                        ? ClipRect(
-                            child: Padding(
-                              padding: const EdgeInsets.all(2.0),
-                              child: Image.asset(
-                                tile.imagePath!,
-                                fit: BoxFit.contain,
-                                width: double.infinity,
-                                height: double.infinity,
-                              ),
-                            ),
-                          )
-                        : Text(
-                            tile.name,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.black87,
-                              fontSize: 9,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: -0.4,
-                              height: 1.05,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                  },
-                ),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.shade700,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        '+$freeParkingPot',
+                        style: const TextStyle(
+                          fontSize: 8,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                ],
               ),
-              if (tile.type == TileType.parking && freeParkingPot > 0)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 2),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 1,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.amber.shade700,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    '+$freeParkingPot',
-                    style: const TextStyle(
-fontSize: 8,
-fontWeight: FontWeight.bold,
-color: Colors.white,
-),
-),
-),
-_buildTokensOnTile(bIdx),
-],
-),
-),
-),
-);
-}
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 2,
+                child: _buildTokensOnTile(bIdx),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final double cellWidth = constraints.maxWidth / 11;
         final double cellHeight = constraints.maxHeight / 11;
-
-        final int? activeTileIdx = movingPlayerIndex != null
-            ? positions[movingPlayerIndex!]
-            : (isGameStarted ? positions[currentPlayer] : null);
+        final int? activeTileIdx = isDeclinedTile
+            ? null
+            : (movingPlayerIndex != null
+                ? positions[movingPlayerIndex!]
+                : (isGameStarted ? positions[currentPlayer] : null));
         final bool isMoving = movingPlayerIndex != null;
-
         Alignment alignmentForCoords(int row, int col) {
           final double ax = col == 0 ? -1.0 : (col == 10 ? 1.0 : 0.0);
           final double ay = row == 0 ? -1.0 : (row == 10 ? 1.0 : 0.0);

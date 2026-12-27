@@ -81,7 +81,8 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   bool isAnimating = false;
   bool isRollingDice = false;
   bool isGameStarted = false;
-  
+  bool isDeclinedTile = false;
+
   List<String> logs = [tr('Добро пожаловать в Монополию!', 'Welcome to Monopoly!')];
   static const String _saveKey = 'monopoly_saved_game_v2';
   BotDifficulty difficulty = BotDifficulty.easy;
@@ -222,6 +223,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
       dice1 = 1;
       dice2 = 1;
       isAnimating = false;
+      isDeclinedTile = false;
       
       final String diffText = chosen == BotDifficulty.easy
         ? tr('Простой', 'Easy')
@@ -805,6 +807,7 @@ Future<void> _payJailFine() async {
 }
 
 Future _takeTurn() async {
+  isDeclinedTile = false;
   SoundFX.unlock();
   if (isAnimating) return;
   int p = currentPlayer;
@@ -954,8 +957,9 @@ Future _takeTurn() async {
       await Future.delayed(const Duration(milliseconds: 350));
     }
   }
-
-  await _handleTile(p, board[positions[p]]);
+    await Future.delayed(const Duration(milliseconds: 220));
+    setState(() => movingPlayerIndex = null);
+    await _handleTile(p, board[positions[p]]);
   } catch (_) {
     if (mounted) {
       setState(() {
@@ -994,20 +998,22 @@ if (_hasMonopoly(p, tile.groupId)) {
 
 }
 bought = true;
+}} else if (isBot[p] &&
+    (difficulty == BotDifficulty.easy
+        ? (money[p] >= tile.price && _rng.nextInt(2) == 1)
+        : (money[p] >= tile.price + reserve))) {
+  await SoundFX.playFanfare();
+  setState(() {
+    money[p] -= tile.price;
+    tile.owner = p;
+  });
+  _addLog(tr(
+    '${_playerName(p)} купил «${tile.name}» за ${tile.price}.',
+    '${_playerName(p)} bought "${tile.name}" for ${tile.price}.',
+  ));
+  bought = true;
 }
-} else if (isBot[p] && money[p] >= tile.price + reserve) {
-await SoundFX.playFanfare();
-setState(() {
-money[p] -= tile.price;
-tile.owner = p;
-});
-    _addLog(tr(
-      '${_playerName(p)} купил «${tile.name}» за ${tile.price}.',
-      '${_playerName(p)} bought "${tile.name}" for ${tile.price}.',
-    ));
 
-bought = true;
-}
 int startBid = (tile.price * 0.5).round();
 int botReserve = difficulty == BotDifficulty.easy ? 180 : 120;
 bool anyoneCanBid = false;
@@ -1031,10 +1037,13 @@ break;
       'Players do not have enough funds to auction "${tile.name}".',
     ));
   } else if (!bought) {
+    setState(() => isDeclinedTile = true);
+    await SoundFX.step();
     _addLog(tr(
-      '${_playerName(p)} пропускает покупку «${tile.name}».',
-      '${_playerName(p)} skips buying "${tile.name}".',
+      '${_playerName(p)} отказывается от покупки «${tile.name}».',
+      '${_playerName(p)} declines buying "${tile.name}".',
     ));
+    await Future.delayed(const Duration(milliseconds: 450));
   }
 
 } else if (tile.owner != p) {
@@ -1150,200 +1159,444 @@ _endTurn();
     );
     Overlay.of(context).insert(entry);
   }
+
 Future<bool> _triggerChanceCard(int p) async {
-    final int moneyBefore = money[p];
-int cardIdx = _rng.nextInt(10);
-String title = tr('ШАНС!', 'CHANCE!');
-String description = '';
-bool isPositive = true;
-int? moveToIndex;
-bool passStartBonus = false;
-switch (cardIdx) {
-case 0:
-description = tr('Отправляйтесь на поле «СТАРТ» и получите +200!', 'Advance to "GO" and collect +200!');
-moveToIndex = 0;
-passStartBonus = true;
-break;
-case 1:
-  description = tr(
-    'Отправляйтесь на случайное поле! Если это поле свободно — можете его купить, если занято — заплатите аренду.',
-    'Advance to a random space! If this space is unowned, you may buy it; if owned, pay rent.',
-  );
-  int target1 = _rng.nextInt(40);
-  while (target1 == positions[p] || board[target1].type == TileType.chance) {
-    target1 = _rng.nextInt(40);
-  }
-  moveToIndex = target1;
-  passStartBonus = true;
-  break;
-case 2:
-  description = tr(
-    'Отправляйтесь на случайное поле. Если пройдёте через «СТАРТ», получите +200.',
-    'Advance to a random space. If you pass "GO", collect +200.',
-  );
-  int target2 = _rng.nextInt(40);
-  while (target2 == positions[p] || board[target2].type == TileType.chance) {
-    target2 = _rng.nextInt(40);
-  }
-  moveToIndex = target2;
-  passStartBonus = true;
-  break;
-case 3:
-description = tr(
-      'Дорожные работы: вернитесь на 3 клетки назад!',
-      'Road works: go back 3 spaces!',
-    );
-moveToIndex = (positions[p] - 3 + 40) % 40;
-passStartBonus = false;
-isPositive = false;
-break;
-case 4:
-int housesCount = 0;
-int hotelsCount = 0;
-for (var t in board.where((t) => t.owner == p)) {
-if (t.houses == 5) {
-hotelsCount++;
-} else {
-housesCount += t.houses;
-}
-}
-int repairCost = housesCount * 25 + hotelsCount * 100;
-if (repairCost > 0) {
+  final int moneyBefore = money[p];
+
+  // Заранее определяем выпавшее событие Шанса
+  int cardIdx = _rng.nextInt(10);
+  String title = tr('ШАНС!', 'CHANCE!');
+  String description = '';
+  bool isPositive = true;
+  int? moveToIndex;
+  bool passStartBonus = false;
+  int repairCost = 0;
+  int backSteps = 0;
+
+  switch (cardIdx) {
+    case 0:
+      description = tr('Отправляйтесь на поле «СТАРТ» и получите +200!', 'Advance to "GO" and collect +200!');
+      moveToIndex = 0;
+      passStartBonus = true;
+      break;
+    case 1:
+      int target1 = _rng.nextInt(40);
+      while (target1 == positions[p] || board[target1].type == TileType.chance) {
+        target1 = _rng.nextInt(40);
+      }
       description = tr(
-        'Капитальный ремонт недвижимости: заплатите по 25 за каждый дом ($housesCount шт.) и по 100 за отель ($hotelsCount шт.) = -$repairCost.',
-        'General property repairs: pay 25 for each house ($housesCount) and 100 for each hotel ($hotelsCount) = -$repairCost.',
+        'Отправляйтесь на поле «${board[target1].name}»! Если это поле свободно — можете его купить, если занято — заплатите аренду.',
+        'Advance to "${board[target1].name}"! If this space is unowned, you may buy it; if owned, pay rent.',
       );
-
-setState(() {
-money[p] -= repairCost;
-freeParkingPot += repairCost;
-});
-isPositive = false;
-} else {
+      moveToIndex = target1;
+      passStartBonus = true;
+      break;
+    case 2:
+      int target2 = _rng.nextInt(40);
+      while (target2 == positions[p] || board[target2].type == TileType.chance) {
+        target2 = _rng.nextInt(40);
+      }
       description = tr(
-        'Капитальный ремонт недвижимости: у вас нет домов и отелей, платить ничего не нужно!',
-        'General property repairs: you have no houses or hotels, pay nothing!',
+        'Отправляйтесь на поле «${board[target2].name}». Если пройдёте через «СТАРТ», получите +200.',
+        'Advance to "${board[target2].name}". If you pass "GO", collect +200.',
       );
-
-}
-break;
-case 5:
-    description = tr(
-      'Банк выплачивает вам дивиденды по акциям: +150.',
-      'Bank pays you dividend of +150.',
-    );
-
-setState(() => money[p] += 150);
-break;
-case 6:
-    description = tr(
-      'Вы выиграли городской конкурс благоустройства! Получите приз +100.',
-      'You have won a city beautification contest! Collect +100.',
-    );
-
-setState(() => money[p] += 100);
-break;
-case 7:
-    description = tr(
-      'Штраф за нарушение правил парковки: заплатите -75.',
-      'Parking fine: pay -75.',
-    );
-
-setState(() {
-money[p] -= 75;
-freeParkingPot += 75;
-});
-isPositive = false;
-break;
-case 8:
-    description = tr(
-      'Оплата медицинских услуг: заплатите -100.',
-      'Doctor’s fees: pay -100.',
-    );
-
-setState(() {
-money[p] -= 100;
-freeParkingPot += 100;
-});
-isPositive = false;
-break;
-case 9:
+      moveToIndex = target2;
+      passStartBonus = true;
+      break;
+    case 3:
+      backSteps = _rng.nextInt(5) + 4; // случайное число от 4 до 8
+      description = tr(
+        'Дорожные работы: вернитесь на $backSteps клеток назад!',
+        'Road works: go back $backSteps spaces!',
+      );
+      moveToIndex = (positions[p] - backSteps + 40) % 40;
+      passStartBonus = false;
+      isPositive = false;
+      break;
+    case 4:
+      int housesCount = 0;
+      int hotelsCount = 0;
+      for (var t in board.where((t) => t.owner == p)) {
+        if (t.houses == 5) {
+          hotelsCount++;
+        } else {
+          housesCount += t.houses;
+        }
+      }
+      repairCost = housesCount * 25 + hotelsCount * 100;
+      if (repairCost > 0) {
+        description = tr(
+          'Капитальный ремонт недвижимости: заплатите по 25 за каждый дом ($housesCount шт.) и по 100 за отель ($hotelsCount шт.) = -$repairCost.',
+          'General property repairs: pay 25 for each house ($housesCount) and 100 for each hotel ($hotelsCount) = -$repairCost.',
+        );
+        isPositive = false;
+      } else {
+        description = tr(
+          'Капитальный ремонт недвижимости: у вас нет домов и отелей, платить ничего не нужно!',
+          'General property repairs: you have no houses or hotels, pay nothing!',
+        );
+      }
+      break;
+    case 5:
+      description = tr(
+        'Банк выплачивает вам дивиденды по акциям: +150.',
+        'Bank pays you dividend of +150.',
+      );
+      break;
+    case 6:
+      description = tr(
+        'Вы выиграли городской конкурс благоустройства! Получите приз +100.',
+        'You have won a city beautification contest! Collect +100.',
+      );
+      break;
+    case 7:
+      description = tr(
+        'Штраф за нарушение правил парковки: заплатите -75.',
+        'Parking fine: pay -75.',
+      );
+      isPositive = false;
+      break;
+    case 8:
+      description = tr(
+        'Оплата медицинских услуг: заплатите -100.',
+        'Doctor’s fees: pay -100.',
+      );
+      isPositive = false;
+      break;
+    case 9:
       description = tr(
         'Арест за финансовые махинации! Вы отправляетесь прямо в Тюрьму без прохождения Старта.',
         'Arrested for financial fraud! Go directly to Jail without passing GO.',
       );
+      isPositive = false;
+      break;
+  }
 
-isPositive = false;
-break;
-}
-    if (isPositive) {
-      if (money[p] > moneyBefore) {
-        _launchFireworks();
-        SoundFX.fireworks();
-      } else {
-        await SoundFX.action();
-      }
-    } else {
-      await SoundFX.sadTrombone();
-    }
-        _addLog('${tr('Шанс', 'Chance')} (${_playerName(p)}): $description');
+  // Если на клетку встал человек — показываем 12 карточек, переворачиваем выбранную и показываем текст прямо в ней
+  if (!isBot[p] && mounted) {
+    SoundFX.step();
+    int? selectedIndex;
+    bool isRevealed = false;
 
-    if (!mounted) return false;
-    await showDialog(
+    await showDialog<void>(
       context: context,
       barrierDismissible: false,
-            builder: (ctx) => AlertDialog(
-
-backgroundColor: Colors.blueGrey.shade900,
-title: Row(
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            title: Row(
+              children: [
+                const Icon(Icons.style_rounded, color: Colors.orangeAccent, size: 28),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '$title — ${_playerName(p)}',
+                    style: const TextStyle(color: Colors.orangeAccent, fontSize: 18),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 440,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 320),
+                child: isRevealed
+                    ? Container(
+                        key: const ValueKey('revealed_chance_card'),
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(16),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: isPositive
+                                ? [Colors.amber.shade300, Colors.orange.shade500]
+                                : [Colors.deepOrange.shade400, Colors.red.shade700],
+                          ),
+                          border: Border.all(color: Colors.white, width: 2.5),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Colors.black54,
+                              blurRadius: 12,
+                              offset: Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  isPositive ? Icons.auto_awesome : Icons.warning_amber_rounded,
+                                  color: isPositive ? Colors.black87 : Colors.white,
+                                  size: 26,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '${tr('КАРТОЧКА', 'CARD')} #${(selectedIndex ?? 0) + 1}',
+                                  style: TextStyle(
+                                    color: isPositive ? Colors.black87 : Colors.white,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              description,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: isPositive ? Colors.black : Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                height: 1.35,
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton(
+                                onPressed: () {
+                                  SoundFX.step();
+                                  Navigator.pop(ctx);
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.blueGrey.shade900,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(vertical: 12),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                child: Text(
+                                  tr('ПРИНЯТЬ', 'ACCEPT'),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 15,
+                                    letterSpacing: 1.0,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : Column(
+                        key: const ValueKey('grid_chance_cards'),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            tr('Выберите одну из 12 карточек:', 'Choose one of the 12 cards:'),
+                            style: const TextStyle(color: Colors.white70, fontSize: 14),
+                          ),
+                          const SizedBox(height: 14),
+                          GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 4,
+                              mainAxisSpacing: 10,
+                              crossAxisSpacing: 10,
+                              childAspectRatio: 0.78,
+),
+itemCount: 12,
+itemBuilder: (_, idx) {
+final bool isSelected = selectedIndex == idx;
+return TweenAnimationBuilder(
+tween: Tween(begin: 0.0, end: isSelected ? 1.0 : 0.0),
+duration: const Duration(milliseconds: 420),
+curve: Curves.easeInOutCubic,
+onEnd: () {
+if (isSelected && ctx.mounted && !isRevealed) {
+setDialogState(() => isRevealed = true);
+}
+},
+builder: (context, val, _) {
+final bool showFront = val >= 0.5;
+final double angle = val * pi;
+final double scaleX = cos(angle).abs().clamp(0.02, 1.0);
+final double popScale = 1.0 + 0.14 * sin(angle);
+return Transform.scale(
+scale: popScale,
+child: Transform(
+alignment: Alignment.center,
+transform: Matrix4.diagonal3Values(scaleX, 1.0, 1.0),
+child: Material(
+color: Colors.transparent,
+child: InkWell(
+borderRadius: BorderRadius.circular(12),
+onTap: selectedIndex != null
+? null
+: () {
+SoundFX.step();
+setDialogState(() => selectedIndex = idx);
+},
+child: Ink(
+decoration: BoxDecoration(
+borderRadius: BorderRadius.circular(12),
+gradient: LinearGradient(
+begin: Alignment.topLeft,
+end: Alignment.bottomRight,
+colors: showFront
+? [Colors.amber.shade300, Colors.orange.shade500]
+: [Colors.deepOrange.shade600, Colors.orange.shade900],
+),
+border: Border.all(
+color: showFront ? Colors.white : Colors.amberAccent,
+width: showFront ? 2.4 : 1.8,
+),
+boxShadow: const [
+BoxShadow(
+color: Colors.black45,
+blurRadius: 4,
+offset: Offset(0, 2),
+),
+],
+),
+child: showFront
+? Column(
+mainAxisAlignment: MainAxisAlignment.center,
 children: [
-const Icon(Icons.help_outline_rounded, color: Colors.orangeAccent, size: 28),
-const SizedBox(width: 10),
-Text(title, style: const TextStyle(color: Colors.orangeAccent, fontSize: 18)),
-],
+const Icon(Icons.auto_awesome, color: Colors.black87, size: 30),
+const SizedBox(height: 4),
+Text(
+tr('ШАНС', 'CHANCE'),
+style: const TextStyle(
+color: Colors.black87,
+fontWeight: FontWeight.w900,
+fontSize: 11,
 ),
-content: Text(
-'${tr('Игрок', 'Player')}: ${_playerName(p)}\n\n$description',
-
-style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.3),
-),
-actions: [
-ElevatedButton(
-onPressed: () => Navigator.pop(ctx),
-style: ElevatedButton.styleFrom(backgroundColor: Colors.orange.shade800, foregroundColor: Colors.white),
-  child: Text(tr('Принять', 'Accept')),
-
 ),
 ],
-      ), // AlertDialog
-    );
+)
+: Column(
+mainAxisAlignment: MainAxisAlignment.center,
+children: [
+const Icon(Icons.help_outline_rounded, color: Colors.amberAccent, size: 30),
+const SizedBox(height: 4),
+Text(
+'${idx + 1}',
+style: const TextStyle(
+color: Colors.white,
+fontWeight: FontWeight.bold,
+fontSize: 13,
+),
+),
+],
+),
+),
+),
+),
+),
+);
+},
+);
+},
+),
+],
+),
+),
+),
+);
+},
+),
+);
+}
+// Применяем эффект карточки после нажатия «ПРИНЯТЬ» (или сразу для бота)
+switch (cardIdx) {
+case 4:
+if (repairCost > 0) {
+setState(() {
+money[p] -= repairCost;
+freeParkingPot += repairCost;
+});
+}
+break;
+case 5:
+setState(() => money[p] += 150);
+break;
+case 6:
+setState(() => money[p] += 100);
+break;
+case 7:
+setState(() {
+money[p] -= 75;
+freeParkingPot += 75;
+});
+break;
+case 8:
+setState(() {
+money[p] -= 100;
+freeParkingPot += 100;
+});
+break;
+}
+if (isPositive) {
+if (money[p] > moneyBefore) {
+_launchFireworks();
+SoundFX.fireworks();
+} else {
+await SoundFX.action();
+}
+} else {
+await SoundFX.sadTrombone();
+}
+_addLog('${tr('Шанс', 'Chance')} (${_playerName(p)}): $description');
 if (cardIdx == 9) {
-  setState(() {
-    positions[p] = 10;
-    inJail[p] = true;
-    jailTurns[p] = 0;
-  });
-  return false;
+setState(() {
+positions[p] = 10;
+inJail[p] = true;
+jailTurns[p] = 0;
+});
+return false;
 }
-  if (moveToIndex != null) {
-    int oldPos = positions[p];
-    setState(() {
-      if (passStartBonus && moveToIndex! <= oldPos && moveToIndex != oldPos) {
-        money[p] += 200;
-        _addLog(tr(
-          '${_playerName(p)} получает +200 за прохождение Старта!',
-          '${_playerName(p)} collects +200 for passing GO!',
-        ));
-      }
-      positions[p] = moveToIndex!;
-    });
-    if (moveToIndex != 0) {
-      await _handleTile(p, board[moveToIndex]);
-      return true;
-    }
-  }
-  return false;
+if (moveToIndex != null) {
+final int targetIdx = moveToIndex;
+final int oldPos = positions[p];
+    final bool isBackward = cardIdx == 3;
+    final int stepCount = isBackward
+        ? backSteps
+        : ((targetIdx - oldPos + 40) % 40 == 0 ? 40 : (targetIdx - oldPos + 40) % 40);
+
+setState(() => movingPlayerIndex = p);
+await Future.delayed(const Duration(milliseconds: 120));
+for (int i = 0; i < stepCount; i++) {
+await Future.delayed(const Duration(milliseconds: 140));
+await SoundFX.step();
+final int nextPos = isBackward
+? (positions[p] - 1 + 40) % 40
+: (positions[p] + 1) % 40;
+final bool passedStart = !isBackward && passStartBonus && nextPos == 0;
+setState(() {
+positions[p] = nextPos;
+if (passedStart) {
+money[p] += 200;
+_addLog(tr(
+'${_playerName(p)} получает +200 за прохождение Старта!',
+'${_playerName(p)} collects +200 for passing GO!',
+));
 }
+});
+if (passedStart) {
+await Future.delayed(const Duration(milliseconds: 150));
+await SoundFX.coinBonus();
+await Future.delayed(const Duration(milliseconds: 300));
+}
+}
+await Future.delayed(const Duration(milliseconds: 220));
+setState(() => movingPlayerIndex = null);
+if (targetIdx != 0) {
+await _handleTile(p, board[targetIdx]);
+return true;
+}
+}
+return false;
+}
+
 Future _runAuctionDialog(BoardTile tile, int starterPlayer) async {
 int currentBid = (tile.price * 0.5).round();
 int? highestBidder;
@@ -1619,24 +1872,27 @@ break;
 }
 }
 void _endTurn() {
-int next = currentPlayer;
-for (int i = 1; i <= playerCount; i++) {
-int cand = (currentPlayer + i) % playerCount;
-if (!isBankrupt[cand]) {
-next = cand;
-break;
+  int next = currentPlayer;
+  for (int i = 1; i <= playerCount; i++) {
+    int cand = (currentPlayer + i) % playerCount;
+    if (!isBankrupt[cand]) {
+      next = cand;
+      break;
+    }
+  }
+  setState(() {
+    isAnimating = false;
+    movingPlayerIndex = null;
+    preparingPlayerIndex = null;
+    isDeclinedTile = false;
+    currentPlayer = next;
+    _saveGame();
+  });
+  if (isBot[currentPlayer] && !isBankrupt[currentPlayer]) {
+    Future.delayed(const Duration(milliseconds: 700), _takeTurn);
+  }
 }
-}
-setState(() {
-isAnimating = false;
-currentPlayer = next;
-_saveGame();
-});
-if (isBot[currentPlayer] && !isBankrupt[currentPlayer]) {
-Future.delayed(const Duration(milliseconds: 700), _takeTurn);
-}
-}
-  Future _askBuyDialog(int p, BoardTile tile) async {
+Future _askBuyDialog(int p, BoardTile tile) async {
     final bool isHard = difficulty == BotDifficulty.hard;
     return await showDialog(
           context: context,
@@ -1674,7 +1930,8 @@ Future.delayed(const Duration(milliseconds: 700), _takeTurn);
               ],
             ),
             content: Text(
-              '${tr('Цена', 'Price')}: ${tile.price} | ${tr('Базовая аренда', 'Base rent')}: ${tile.baseRent}\n'
+              '${tr('Цена', 'Price')}: ${tile.price}\n'
+              '${tr('Базовая аренда', 'Base rent')}: ${tile.baseRent}\n'
               '${tile.canBuildHouses ? "${tr('Цена дома', 'House cost')}: ${tile.houseCost}\n" : ""}'
               '${tr('Ваш баланс', 'Your balance')}: ${money[p]}'
               '${isHard ? "\n\n${tr('(При нажатии «Пропустить» поле уйдёт на аукцион)', '(Clicking "Skip" puts the property up for auction)')}" : ""}',
@@ -1697,33 +1954,75 @@ Future.delayed(const Duration(milliseconds: 700), _takeTurn);
         false;
   }
 void _showTileInfo(BoardTile tile) {
-if (tile.type != TileType.property) return;
-SoundFX.step();
-String ownerText = tile.owner == null ? tr('Свободна', 'Unowned') : _playerName(tile.owner!);
-int currentRent = tile.owner == null ? tile.baseRent : _calculateRent(tile);
-showDialog(
-context: context,
-builder: (ctx) => AlertDialog(
-title: Row(
-children: [
-Container(width: 18, height: 18, color: tile.color),
-const SizedBox(width: 10),
-Expanded(child: Text(tile.name)),
-],
-),
-content: Text(
-    '${tr('Цена покупки', 'Purchase price')}: ${tile.price}\n'
-    '${tr('Текущая аренда', 'Current rent')}: $currentRent\n'
-    '${tile.canBuildHouses ? "${tr('Стоимость филиала', 'Branch cost')}: ${tile.houseCost}\n${tr('Филиалов', 'Branches')}: ${tile.houses == 5 ? tr("Отель", "Hotel") : "${tile.houses}"}\n" : ""}'
-    '${tr('Статус', 'Status')}: ${tile.isMortgaged ? tr("Заложена", "Mortgaged") : tr("Активна", "Active")}\n'
-    '${tr('Владелец', 'Owner')}: $ownerText',
-),
-actions: [
-  TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Закрыть', 'Close'))),
-],
-),
-);
+  if (tile.type != TileType.property) return;
+  SoundFX.step();
+  String ownerText = tile.owner == null ? tr('Свободна', 'Unowned') : _playerName(tile.owner!);
+  int currentRent = tile.owner == null ? tile.baseRent : _calculateRent(tile);
+  showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            height: 8,
+            decoration: BoxDecoration(
+              color: tile.color,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (tile.imagePath != null) ...[
+            Container(
+              width: 80,
+              height: 80,
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: tile.color, width: 3),
+              ),
+              child: Image.asset(tile.imagePath!, fit: BoxFit.contain),
+            ),
+            const SizedBox(height: 8),
+          ],
+          Text(
+            tile.name,
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${tr('Цена покупки', 'Purchase price')}: ${tile.price}\n'
+            '${tr('Текущая аренда', 'Current rent')}: $currentRent\n'
+            '${tile.canBuildHouses ? "${tr('Стоимость филиала', 'Branch cost')}: ${tile.houseCost}\n${tr('Филиалов', 'Branches')}: ${tile.houses == 5 ? tr("Отель (5 из 5)", "Hotel (5 of 5)") : "${tile.houses} ${tr('из 5', 'of 5')}"}\n" : ""}'
+            '${tr('Статус', 'Status')}: ${tile.isMortgaged ? tr("Заложена", "Mortgaged") : tr("Активна", "Active")}',
+          ),
+          const SizedBox(height: 12),
+          Text(
+            '${tr('Владелец', 'Owner')}: $ownerText',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 15,
+              color: tile.owner != null ? _colorOf(tile.owner!) : Colors.white,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: Text(tr('Закрыть', 'Close')),
+        ),
+      ],
+    ),
+  );
 }
+
 void _openTradeDialog(int initiator) {
 final partners = [
 for (int i = 0; i < playerCount; i++)
@@ -2356,6 +2655,7 @@ return board.where((t) => t.owner == playerIdx).length;
         tokenLabelOf: _tokenLabelOf,
         calculateRent: _calculateRent,
         onTileTap: _showTileInfo,
+        isDeclinedTile: isDeclinedTile,
       );
     }
 
@@ -2684,65 +2984,82 @@ Expanded(
 );
 }
 Widget _playerBadge(
-String title,
-int balance,
-int propsCount,
-Color color,
-bool active, {
-bool isBot = false,
-bool bankrupt = false,
-bool jailed = false,
+  String title,
+  int balance,
+  int propsCount,
+  Color color,
+  bool active, {
+  bool isBot = false,
+  bool bankrupt = false,
+  bool jailed = false,
 }) {
-return Opacity(
-opacity: bankrupt ? 0.45 : 1.0,
-child: Container(
-padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-decoration: BoxDecoration(
-color: active ? color.withValues(alpha: 0.25) : Colors.blueGrey.shade800,
-borderRadius: BorderRadius.circular(10),
-border: Border.all(color: active ? color : Colors.blueGrey.shade700, width: 2),
-),
-child: Column(
-children: [
-Row(
-mainAxisAlignment: MainAxisAlignment.center,
-children: [
-Icon(isBot ? Icons.smart_toy_outlined : Icons.person, size: 12, color: color),
-const SizedBox(width: 3),
-Flexible(
-child: Text(
-title,
-maxLines: 1,
-overflow: TextOverflow.ellipsis,
-style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: color),
-),
-),
-],
-),
-            const SizedBox(height: 2),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                bankrupt ? tr('БАНКРОТ', 'BANKRUPT') : '$balance',
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: bankrupt ? 13 : 16,
-                  fontWeight: FontWeight.w900,
-                  color: bankrupt ? Colors.redAccent : Colors.white,
+  return Opacity(
+    opacity: bankrupt ? 0.45 : 1.0,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      decoration: BoxDecoration(
+        color: active ? color.withValues(alpha: 0.25) : Colors.blueGrey.shade800,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: active ? color : Colors.blueGrey.shade700,
+          width: 1.5,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                isBot ? Icons.smart_toy_outlined : Icons.person,
+                size: 11,
+                color: color,
+              ),
+              const SizedBox(width: 3),
+              Flexible(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 10.5,
+                    color: color,
+                    height: 1.1,
+                  ),
                 ),
               ),
-            ),
-            Text(
-              jailed && !bankrupt ? tr('🔒 В ТЮРЬМЕ', '🔒 IN JAIL') : '${tr('Поля', 'Props')}: $propsCount',
+            ],
+          ),
+          const SizedBox(height: 1),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              bankrupt ? tr('БАНКРОТ', 'BANKRUPT') : '$balance',
+              maxLines: 1,
               style: TextStyle(
-                fontSize: 10,
-                fontWeight: jailed && !bankrupt ? FontWeight.bold : FontWeight.normal,
-                color: jailed && !bankrupt ? Colors.redAccent : Colors.white60,
+                fontSize: bankrupt ? 11 : 13.5,
+                fontWeight: FontWeight.w900,
+                color: bankrupt ? Colors.redAccent : Colors.white,
+                height: 1.1,
               ),
             ),
-],
-),
-),
-);
-}
+          ),
+          Text(
+            jailed && !bankrupt
+                ? tr('🔒 В ТЮРЬМЕ', '🔒 IN JAIL')
+                : '${tr('Поля', 'Props')}: $propsCount',
+            style: TextStyle(
+              fontSize: 9.5,
+              height: 1.1,
+              fontWeight: jailed && !bankrupt ? FontWeight.bold : FontWeight.normal,
+              color: jailed && !bankrupt ? Colors.redAccent : Colors.white60,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+  }
 }
