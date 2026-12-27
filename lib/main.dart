@@ -71,6 +71,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   List<bool> isBot = [false, true];
   List<int> positions = List.filled(2, 0);
   List<int> money = List.filled(2, 1500);
+  List<List<int>> netWorthHistory = [[], [], [], []];
   List<bool> inJail = List.filled(2, false);
   List<int> jailTurns = List.filled(2, 0);
   List<bool> isBankrupt = List.filled(2, false);
@@ -194,6 +195,8 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
           board[i].houses = item['houses'] ?? 0;
           board[i].isMortgaged = item['isMortgaged'] ?? false;
         }
+        netWorthHistory = List.generate(4, (_) => <int>[]);
+        _recordNetWorthSnapshot();
       });
       if (isBot[currentPlayer] && !isBankrupt[currentPlayer]) {
         Future.delayed(const Duration(milliseconds: 900), _takeTurn);
@@ -245,6 +248,8 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
       ];
 
        _initBoard();
+      netWorthHistory = List.generate(4, (_) => <int>[]);
+      _recordNetWorthSnapshot();
     });
     await _saveGame();
     if (isBot[0]) {
@@ -1099,7 +1104,7 @@ freeParkingPot = 0;
 } else if (tile.type == TileType.goToJail) {
   await SoundFX.alert();
   setState(() {
-    positions[p] = 10;
+    positions[p] = 11;
     inJail[p] = true;
     jailTurns[p] = 0;
   });
@@ -1541,7 +1546,7 @@ await SoundFX.sadTrombone();
 _addLog('${tr('Шанс', 'Chance')} (${_playerName(p)}): $description');
 if (cardIdx == 9) {
 setState(() {
-positions[p] = 10;
+positions[p] = 11;
 inJail[p] = true;
 jailTurns[p] = 0;
 });
@@ -1882,7 +1887,11 @@ void _endTurn() {
     preparingPlayerIndex = null;
     isDeclinedTile = false;
     currentPlayer = next;
-    _saveGame();
+    final aliveList = [for (int i = 0; i < playerCount; i++) if (!isBankrupt[i]) i];
+    if (aliveList.isNotEmpty && next == aliveList.first) {
+      _recordNetWorthSnapshot();
+    }
+  _saveGame();
   });
   if (isBot[currentPlayer] && !isBankrupt[currentPlayer]) {
     Future.delayed(const Duration(milliseconds: 700), _takeTurn);
@@ -2523,6 +2532,15 @@ _confirmNewGameDialog(isInitial: true);
                   ),
                 ),
                 _ruleSection(
+                  tr('📊 Общий результат и статистика', '📊 Overall Score & Stats'),
+                  tr(
+                    '• Общий результат — это общая сумма (капитал), которая складывается из наличных денег и стоимости всей недвижимости игрока (полей, филиалов и отелей).\n'
+                    '• При равенстве общего капитала выше в рейтинге (и победителем) становится игрок с большей суммой наличных.',
+                    '• Overall score is the total net worth, calculated as the sum of cash and the value of all owned properties (tiles, branches, and hotels).\n'
+                    '• In case of a tie in total net worth, the player with more cash ranks higher (and wins).',
+                  ),
+                ),
+                  _ruleSection(
                   tr('🏁 Старт и перемещение', '🏁 Start & Movement'),
                   tr(
                     '• За каждый проход через клетку «СТАРТ» вы получаете +200.\n'
@@ -2628,25 +2646,45 @@ _confirmNewGameDialog(isInitial: true);
     );
   }
 int _countProperties(int playerIdx) {
-return board.where((t) => t.owner == playerIdx).length;
+  return board.where((t) => t.owner == playerIdx).length;
 }
+  int _calculateNetWorth(int playerIdx) {
+    if (isBankrupt[playerIdx]) return 0;
+    int assetsValue = 0;
+    for (final t in board.where((t) => t.owner == playerIdx)) {
+      assetsValue += t.isMortgaged ? (t.price ~/ 2) : t.price;
+      if (t.houses == 5) {
+        assetsValue += t.houseCost * 5;
+      } else if (t.houses > 0) {
+        assetsValue += t.houseCost * t.houses;
+      }
+    }
+    return money[playerIdx] + assetsValue;
+  }
+
+  void _recordNetWorthSnapshot() {
+    for (int i = 0; i < playerCount; i++) {
+      netWorthHistory[i].add(_calculateNetWorth(i));
+    }
+  }
+
   Future<void> _animateCrestToPlayer(int playerIdx, BoardTile tile) async {
     if (tile.imagePath == null || !mounted) return;
-
     final boardBox = _boardKey.currentContext?.findRenderObject() as RenderBox?;
     final badgeBox = _playerBadgeKeys[playerIdx].currentContext?.findRenderObject() as RenderBox?;
     if (boardBox == null || badgeBox == null) return;
 
     final int bIdx = board.indexOf(tile);
     if (bIdx == -1) return;
-
-    final int row = bIdx <= 10 ? 10 : (bIdx <= 20 ? 20 - bIdx : (bIdx <= 30 ? 0 : bIdx - 30));
-    final int col = bIdx <= 10 ? 10 - bIdx : (bIdx <= 20 ? 0 : (bIdx <= 30 ? bIdx - 20 : 10));
-
+    final int row = bIdx <= 11
+        ? 9
+        : (bIdx <= 20 ? 20 - bIdx : (bIdx <= 31 ? 0 : bIdx - 31));
+    final int col = bIdx <= 11
+        ? 11 - bIdx
+        : (bIdx <= 20 ? 0 : (bIdx <= 31 ? bIdx - 20 : 11));
     final Offset boardTopLeft = boardBox.localToGlobal(Offset.zero);
-    final double cellW = boardBox.size.width / 11;
-    final double cellH = boardBox.size.height / 11;
-
+    final double cellW = boardBox.size.width / 12;
+    final double cellH = boardBox.size.height / 10;
     final Offset startCenter = Offset(
       boardTopLeft.dx + (col + 0.5) * cellW,
       boardTopLeft.dy + (row + 0.5) * cellH,
@@ -3037,6 +3075,24 @@ textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
 ),
 ),
 ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _showStatsDialog,
+                  icon: const Icon(Icons.bar_chart_rounded, size: 18),
+                  label: Text(tr('Статистика', 'Stats')),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.lightGreenAccent,
+                    side: BorderSide(
+                      color: Colors.lightGreenAccent.withValues(alpha: 0.7),
+                      width: 1.5,
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
 ],
 ),
 const SizedBox(height: 8),
@@ -3068,6 +3124,241 @@ color: _logColorFor(logs[i], i == 0),
 ),
 );
 }
+  void _showStatsDialog() {
+    SoundFX.step();
+
+    final List<Map<String, dynamic>> stats = List.generate(playerCount, (i) {
+      final ownedTiles = board.where((t) => t.owner == i).toList();
+      int assetsValue = 0;
+      int totalRentPotential = 0;
+      int housesCount = 0;
+      int hotelsCount = 0;
+      int buildableCount = 0;
+
+      for (final t in ownedTiles) {
+        if (t.canBuildHouses) buildableCount++;
+        assetsValue += t.isMortgaged ? (t.price ~/ 2) : t.price;
+        if (t.houses == 5) {
+          hotelsCount++;
+          assetsValue += t.houseCost * 5;
+        } else if (t.houses > 0) {
+          housesCount += t.houses;
+          assetsValue += t.houseCost * t.houses;
+        }
+        if (!t.isMortgaged) {
+          totalRentPotential += _calculateRent(t);
+        }
+      }
+
+      final int netWorth = money[i] + assetsValue;
+
+      return {
+        'index': i,
+        'name': _playerName(i),
+        'color': _colorOf(i),
+        'bankrupt': isBankrupt[i],
+        'cash': money[i],
+        'assets': assetsValue,
+        'netWorth': netWorth,
+        'propsCount': ownedTiles.length,
+        'houses': housesCount,
+        'maxHouses': buildableCount * 4,
+        'hotels': hotelsCount,
+        'maxHotels': buildableCount,
+        'rentSum': totalRentPotential,
+      };
+    });
+
+    // Сортируем участников по общему результату (капиталу) от большего к меньшему
+    stats.sort((a, b) {
+      if (a['bankrupt'] != b['bankrupt']) {
+        return a['bankrupt'] ? 1 : -1;
+      }
+      final int cmpNet = (b['netWorth'] as int).compareTo(a['netWorth'] as int);
+      if (cmpNet != 0) return cmpNet;
+      return (b['cash'] as int).compareTo(a['cash'] as int);
+    });
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.blueGrey.shade900,
+        title: Row(
+          children: [
+            const Icon(Icons.bar_chart_rounded, color: Colors.lightGreenAccent, size: 26),
+            const SizedBox(width: 8),
+            Text(
+              tr('Статистика игры', 'Game Statistics'),
+              style: const TextStyle(color: Colors.lightGreenAccent, fontSize: 18),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (int rank = 0; rank < stats.length; rank++)
+                Builder(
+                  builder: (_) {
+                    final s = stats[rank];
+                    final Color pColor = s['color'] as Color;
+                    final bool bankrupt = s['bankrupt'] as bool;
+                    return Opacity(
+                      opacity: bankrupt ? 0.5 : 1.0,
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.blueGrey.shade800,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: pColor, width: 1.5),
+                        ),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 13,
+                              backgroundColor: pColor,
+                              child: Text(
+                                '${rank + 1}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    bankrupt
+                                        ? '${s['name']} (${tr('БАНКРОТ', 'BANKRUPT')})'
+                                        : s['name'] as String,
+                                    style: TextStyle(
+                                      color: pColor,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${tr('Наличные', 'Cash')}: ${s['cash']}  •  '
+                                    '${tr('Недвижимость', 'Real estate')}: ${s['assets']}\n'
+                                    '${tr('Поля', 'Props')}: ${s['propsCount']}  •  '
+                                    '${tr('Филиалы', 'Branches')}: ${s['houses']} ${tr('из', 'of')} ${s['maxHouses']} / '
+                                    '${tr('Отели', 'Hotels')}: ${s['hotels']} ${tr('из', 'of')} ${s['maxHotels']}',
+                                    style: const TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.3),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (rank == 0 && !bankrupt) ...[
+                                      const Icon(
+                                        Icons.emoji_events_rounded,
+                                        color: Colors.amberAccent,
+                                        size: 18,
+                                      ),
+                                      const SizedBox(width: 4),
+                                    ],
+                                    Text(
+                                      '${s['netWorth']}',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Text(
+                                  '${tr('Аренда', 'Rent')}: +${s['rentSum']}',
+                                  style: const TextStyle(
+                                    color: Colors.lightGreenAccent,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  tr(
+                    'Динамика общего капитала по раундам:',
+                    'Total net worth by rounds:',
+                  ),
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Container(
+                height: 165,
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(8, 12, 14, 8),
+                decoration: BoxDecoration(
+                  color: Colors.blueGrey.shade800.withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.blueGrey.shade600, width: 1.2),
+                ),
+                child: CustomPaint(
+                  painter: _NetWorthChartPainter(
+                    history: netWorthHistory.sublist(0, playerCount),
+                    colors: List.generate(playerCount, _colorOf),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+          actions: [
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(ctx),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.teal.shade600,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: Text(
+                tr('ЗАКРЫТЬ', 'CLOSE'),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                  letterSpacing: 1.0,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
 Widget _playerBadge(
 String title,
 int balance,
@@ -3410,4 +3701,131 @@ class _FlyingMoneyWidgetState extends State<_FlyingMoneyWidget>
       ),
     );
   }
+}
+class _NetWorthChartPainter extends CustomPainter {
+  final List<List<int>> history;
+  final List<Color> colors;
+
+  _NetWorthChartPainter({
+    required this.history,
+    required this.colors,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const double leftPad = 42.0;
+    const double bottomPad = 20.0;
+    const double topPad = 6.0;
+    const double rightPad = 6.0;
+
+    final double chartW = size.width - leftPad - rightPad;
+    final double chartH = size.height - topPad - bottomPad;
+    if (chartW <= 0 || chartH <= 0) return;
+
+    int maxTurns = 0;
+    int maxVal = 2000;
+    int minVal = 0;
+
+    for (final list in history) {
+      if (list.length > maxTurns) maxTurns = list.length;
+      for (final v in list) {
+        if (v > maxVal) maxVal = v;
+        if (v < minVal) minVal = v;
+      }
+    }
+
+    maxVal = ((maxVal / 500).ceil() * 500).clamp(1000, 1000000);
+    if (minVal < 0) {
+      minVal = ((minVal / 500).floor() * 500);
+    }
+    final double valRange = (maxVal - minVal).toDouble().clamp(1.0, double.infinity);
+
+    final gridPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.12)
+      ..strokeWidth = 1.0;
+
+    final axisPaint = Paint()
+      ..color = Colors.white38
+      ..strokeWidth = 1.2;
+
+    const int ySteps = 4;
+    for (int i = 0; i <= ySteps; i++) {
+      final double frac = i / ySteps;
+      final double y = topPad + chartH * (1.0 - frac);
+      final int labelVal = (minVal + valRange * frac).round();
+
+      canvas.drawLine(Offset(leftPad, y), Offset(leftPad + chartW, y), gridPaint);
+
+      final tp = TextPainter(
+        text: TextSpan(
+          text: '$labelVal',
+          style: const TextStyle(color: Colors.white60, fontSize: 9.5),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(leftPad - tp.width - 5, y - tp.height / 2));
+    }
+
+    canvas.drawLine(Offset(leftPad, topPad), Offset(leftPad, topPad + chartH), axisPaint);
+    canvas.drawLine(
+      Offset(leftPad, topPad + chartH),
+      Offset(leftPad + chartW, topPad + chartH),
+      axisPaint,
+    );
+
+    final int turnsCount = maxTurns < 2 ? 2 : maxTurns;
+    final int xStep = turnsCount <= 12 ? 1 : (turnsCount / 10).ceil();
+
+    for (int t = 0; t < maxTurns; t += xStep) {
+      final double x = leftPad + (maxTurns <= 1 ? 0.0 : (t / (maxTurns - 1)) * chartW);
+      final tp = TextPainter(
+        text: TextSpan(
+          text: '$t',
+          style: const TextStyle(color: Colors.white60, fontSize: 9.5),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(x - tp.width / 2, topPad + chartH + 4));
+    }
+
+    for (int p = 0; p < history.length; p++) {
+      final list = history[p];
+      if (list.isEmpty) continue;
+
+      final linePaint = Paint()
+        ..color = colors[p]
+        ..strokeWidth = 2.4
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+
+      final dotPaint = Paint()
+        ..color = colors[p]
+        ..style = PaintingStyle.fill;
+
+      final path = Path();
+      for (int t = 0; t < list.length; t++) {
+        final double x = leftPad + (maxTurns <= 1 ? 0.0 : (t / (maxTurns - 1)) * chartW);
+        final double normY = ((list[t] - minVal) / valRange).clamp(0.0, 1.0);
+        final double y = topPad + chartH * (1.0 - normY);
+
+        if (t == 0) {
+          path.moveTo(x, y);
+        } else {
+          path.lineTo(x, y);
+        }
+
+        if (list.length <= 20 || t == list.length - 1) {
+          canvas.drawCircle(Offset(x, y), t == list.length - 1 ? 3.5 : 2.2, dotPaint);
+        }
+      }
+
+      if (list.length > 1) {
+        canvas.drawPath(path, linePaint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _NetWorthChartPainter oldDelegate) => true;
 }

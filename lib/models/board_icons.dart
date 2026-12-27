@@ -488,7 +488,7 @@ offset: const Offset(0, 2),
 child: FittedBox(
 fit: BoxFit.scaleDown,
 child: Padding(
-padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
 child: Column(
 mainAxisSize: MainAxisSize.min,
 mainAxisAlignment: MainAxisAlignment.center,
@@ -501,13 +501,13 @@ transform: Matrix4.identity()
 child: const Icon(
 Icons.monetization_on_rounded,
 color: Colors.amberAccent,
-size: 18,
+size: 20,
 ),
 ),
 Text(
 tr('НАЛОГ', 'Tax'),
 style: const TextStyle(
-fontSize: 8,
+fontSize: 12.5,
 fontWeight: FontWeight.w900,
 color: Colors.white,
 height: 1.05,
@@ -516,7 +516,7 @@ height: 1.05,
 Text(
 amount,
 style: const TextStyle(
-fontSize: 8.5,
+fontSize: 16.5,
 fontWeight: FontWeight.w800,
 color: Colors.amberAccent,
 height: 1.05,
