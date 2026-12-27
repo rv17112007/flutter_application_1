@@ -55,6 +55,8 @@ class MonopolyGameScreen extends StatefulWidget {
 
 class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   final Random _rng = Random();
+  final GlobalKey _boardKey = GlobalKey();
+  final List<GlobalKey> _playerBadgeKeys = List.generate(4, (_) => GlobalKey());
   late List<BoardTile> board;
 
     static const List<Color> playerColors = [
@@ -985,17 +987,16 @@ setState(() {
 money[p] -= tile.price;
 tile.owner = p;
 });
+await _animateCrestToPlayer(p, tile);
       _addLog(tr(
         '${_playerName(p)} покупает «${tile.name}» за ${tile.price}.',
         '${_playerName(p)} buys "${tile.name}" for ${tile.price}.',
       ));
-
 if (_hasMonopoly(p, tile.groupId)) {
         _addLog(tr(
           'Монополия! ${_playerName(p)} собирает всю цветовую группу!',
           'Monopoly! ${_playerName(p)} completes the entire color group!',
         ));
-
 }
 bought = true;
 }} else if (isBot[p] &&
@@ -1007,6 +1008,7 @@ bought = true;
     money[p] -= tile.price;
     tile.owner = p;
   });
+  await _animateCrestToPlayer(p, tile);
   _addLog(tr(
     '${_playerName(p)} купил «${tile.name}» за ${tile.price}.',
     '${_playerName(p)} bought "${tile.name}" for ${tile.price}.',
@@ -1046,28 +1048,20 @@ break;
     await Future.delayed(const Duration(milliseconds: 450));
   }
 
-} else if (tile.owner != p) {
-if (tile.isMortgaged) {
-    _addLog(tr(
-      'Улица «${tile.name}» заложена — аренда не взимается.',
-      '"${tile.name}" is mortgaged — no rent collected.',
-    ));
-
-} else {
-await SoundFX.alert();
-int owner = tile.owner!;
-int rent = _calculateRent(tile);
-setState(() {
-money[p] -= rent;
-money[owner] += rent;
-});
-  _addLog(tr(
-    '${_playerName(p)} платит аренду $rent игроку ${_playerName(owner)}.',
-    '${_playerName(p)} pays $rent rent to ${_playerName(owner)}.',
-  ));
-
-}
-}
+    } else if (tile.owner != p && !tile.isMortgaged) {
+      int rent = _calculateRent(tile);
+      int owner = tile.owner!;
+      await SoundFX.coinBonus();
+      await _animateMoneyTransfer(p, owner, rent);
+      setState(() {
+        money[p] -= rent;
+        money[owner] += rent;
+      });
+      _addLog(tr(
+        '${_playerName(p)} платит аренду $rent игроку ${_playerName(owner)} за «${tile.name}».',
+        '${_playerName(p)} pays $rent rent to ${_playerName(owner)} for "${tile.name}".',
+      ));
+    }
 } else if (tile.type == TileType.tax) {
 await SoundFX.alert();
 setState(() {
@@ -1162,7 +1156,6 @@ _endTurn();
 
 Future<bool> _triggerChanceCard(int p) async {
   final int moneyBefore = money[p];
-
   // Заранее определяем выпавшее событие Шанса
   int cardIdx = _rng.nextInt(10);
   String title = tr('ШАНС!', 'CHANCE!');
@@ -1172,7 +1165,6 @@ Future<bool> _triggerChanceCard(int p) async {
   bool passStartBonus = false;
   int repairCost = 0;
   int backSteps = 0;
-
   switch (cardIdx) {
     case 0:
       description = tr('Отправляйтесь на поле «СТАРТ» и получите +200!', 'Advance to "GO" and collect +200!');
@@ -1271,12 +1263,14 @@ Future<bool> _triggerChanceCard(int p) async {
       isPositive = false;
       break;
   }
-
-  // Если на клетку встал человек — показываем 12 карточек, переворачиваем выбранную и показываем текст прямо в ней
+  // Если на клетку встал человек — показываем 12 карточек, переворачиваем выбранную и показываем текст прямо в ней,
+  // а под сеткой появляется кнопка «ПРИНЯТЬ»
+  // Если на клетку встал человек — показываем 12 карточек, выбранная переворачивается,
+  // плавно увеличивается в 2 раза поверх остальных и показывает текст, а снизу появляется «ПРИНЯТЬ»
   if (!isBot[p] && mounted) {
     SoundFX.step();
     int? selectedIndex;
-    bool isRevealed = false;
+    bool isFlipFinished = false;
 
     await showDialog<void>(
       context: context,
@@ -1297,187 +1291,145 @@ Future<bool> _triggerChanceCard(int p) async {
               ],
             ),
             content: SizedBox(
-              width: 440,
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 320),
-                child: isRevealed
-                    ? Container(
-                        key: const ValueKey('revealed_chance_card'),
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(18),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(16),
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: isPositive
-                                ? [Colors.amber.shade300, Colors.orange.shade500]
-                                : [Colors.deepOrange.shade400, Colors.red.shade700],
-                          ),
-                          border: Border.all(color: Colors.white, width: 2.5),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Colors.black54,
-                              blurRadius: 12,
-                              offset: Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
+              width: 520,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    selectedIndex == null
+                        ? tr('Выберите одну из 12 карточек:', 'Choose one of the 12 cards:')
+                        : '${tr('Выбрана карточка', 'Selected card')} #${selectedIndex! + 1}',
+                    style: const TextStyle(color: Colors.white70, fontSize: 14),
+                  ),
+                  const SizedBox(height: 12),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      const int cols = 4;
+                      const int rows = 3;
+                      const double gap = 8.0;
+                      final double totalW = constraints.maxWidth;
+                      final double cardW = (totalW - gap * (cols - 1)) / cols;
+                      final double cardH = cardW / 0.92;
+                      final double totalH = cardH * rows + gap * (rows - 1);
+
+                      // Выбранную карточку рисуем последней, чтобы она всегда была поверх остальных
+                      final orderedIndices = [
+                        for (int i = 0; i < 12; i++)
+                          if (i != selectedIndex) i,
+                        if (selectedIndex != null) selectedIndex!,
+                      ];
+
+                      return SizedBox(
+                        width: totalW,
+                        height: totalH,
+                        child: Stack(
+                          clipBehavior: Clip.none,
                           children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  isPositive ? Icons.auto_awesome : Icons.warning_amber_rounded,
-                                  color: isPositive ? Colors.black87 : Colors.white,
-                                  size: 26,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  '${tr('КАРТОЧКА', 'CARD')} #${(selectedIndex ?? 0) + 1}',
-                                  style: TextStyle(
-                                    color: isPositive ? Colors.black87 : Colors.white,
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 15,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              description,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: isPositive ? Colors.black : Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                height: 1.35,
-                              ),
-                            ),
-                            const SizedBox(height: 18),
-                            SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton(
-                                onPressed: () {
-                                  SoundFX.step();
-                                  Navigator.pop(ctx);
-                                },
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.blueGrey.shade900,
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(vertical: 12),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                ),
-                                child: Text(
-                                  tr('ПРИНЯТЬ', 'ACCEPT'),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 15,
-                                    letterSpacing: 1.0,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    : Column(
-                        key: const ValueKey('grid_chance_cards'),
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            tr('Выберите одну из 12 карточек:', 'Choose one of the 12 cards:'),
-                            style: const TextStyle(color: Colors.white70, fontSize: 14),
-                          ),
-                          const SizedBox(height: 14),
-                          GridView.builder(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 4,
-                              mainAxisSpacing: 10,
-                              crossAxisSpacing: 10,
-                              childAspectRatio: 0.78,
+                            for (final idx in orderedIndices)
+                              Builder(
+                                builder: (_) {
+                                  final bool isSelected = selectedIndex == idx;
+                                  final int r = idx ~/ cols;
+                                  final int c = idx % cols;
+                                  final double baseLeft = c * (cardW + gap);
+                                  final double baseTop = r * (cardH + gap);
+
+                                  return TweenAnimationBuilder<double>(
+                                    tween: Tween<double>(begin: 0.0, end: isSelected ? 1.0 : 0.0),
+                                    duration: const Duration(milliseconds: 680),
+                                    curve: Curves.easeInOutCubic,
+                                    onEnd: () {
+                                      if (isSelected && ctx.mounted && !isFlipFinished) {
+                                        setDialogState(() => isFlipFinished = true);
+                                      }
+                                    },
+                                    builder: (context, val, _) {
+                                      final bool showFront = val >= 0.5;
+                                      final double angle = val * pi;
+                                      final double scaleX = cos(angle).abs().clamp(0.02, 1.0);
+
+                                      // Плавное увеличение ровно в 2 раза (от 1.0 до 2.0)
+                                      final double curW = cardW * (1.0 + 1.0 * val);
+                                      final double curH = cardH * (1.0 + 1.0 * val);
+
+                                      // При увеличении в 2 раза смещаем к центру так, чтобы карточка не выходила за края сетки
+                                      final double targetLeft = (baseLeft + cardW / 2 - curW / 2)
+                                          .clamp(0.0, totalW - curW);
+                                      final double targetTop = (baseTop + cardH / 2 - curH / 2)
+                                          .clamp(0.0, totalH - curH);
+
+                                      final double left = baseLeft + (targetLeft - baseLeft) * val;
+                                      final double top = baseTop + (targetTop - baseTop) * val;
+
+                                      return Positioned(
+                                        left: left,
+                                        top: top,
+                                        width: curW,
+                                        height: curH,
+                                        child: Opacity(
+                                          opacity: (selectedIndex != null && !isSelected) ? 0.30 : 1.0,
+                                          child: Transform(
+                                            alignment: Alignment.center,
+                                            transform: Matrix4.diagonal3Values(scaleX, 1.0, 1.0),
+                                            child: Material(
+                                              color: Colors.transparent,
+                                              child: InkWell(
+                                                borderRadius: BorderRadius.circular(14),
+                                                onTap: selectedIndex != null
+                                                    ? null
+                                                    : () {
+                                                        SoundFX.step();
+                                                        setDialogState(() => selectedIndex = idx);
+                                                      },
+                                                child: Ink(
+                                                  padding: EdgeInsets.all(5 + 7 * val),
+                                                  decoration: BoxDecoration(
+                                                    borderRadius: BorderRadius.circular(14),
+                                                    gradient: LinearGradient(
+                                                      begin: Alignment.topLeft,
+                                                      end: Alignment.bottomRight,
+                                                      colors: showFront
+                                                          ? (isPositive
+                                                              ? [Colors.amber.shade300, Colors.orange.shade500]
+                                                              : [Colors.deepOrange.shade400, Colors.red.shade700])
+                                                          : [Colors.deepOrange.shade600, Colors.orange.shade900],
+                                                    ),
+                                                    border: Border.all(
+                                                      color: showFront ? Colors.white : Colors.amberAccent,
+                                                      width: showFront ? 3.0 : 1.8,
+                                                    ),
+                                                    boxShadow: [
+                                                      BoxShadow(
+                                                        color: showFront
+                                                            ? Colors.black.withValues(alpha: 0.65)
+                                                            : Colors.black45,
+                                                        blurRadius: showFront ? 20 : 4,
+                                                        offset: Offset(0, showFront ? 8 : 2),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  child: showFront
+                                                      ? Center(
+                                                          child: Text(
+                                                            description,
+                                                            textAlign: TextAlign.center,
+                                                            style: TextStyle(
+                                                              color: isPositive ? Colors.black : Colors.white,
+                                                              fontWeight: FontWeight.w800,
+                                                              fontSize: 13.5,
+                                                              height: 1.25,
+                                                            ),
+                                                          ),
+                                                        )
+                                                      : Column(
+                                                          mainAxisAlignment: MainAxisAlignment.center,
+                                                          children: [
+                                                            const Icon(
+                                                              Icons.help_outline_rounded,
+                                                              color: Colors.amberAccent,
+size: 28,
 ),
-itemCount: 12,
-itemBuilder: (_, idx) {
-final bool isSelected = selectedIndex == idx;
-return TweenAnimationBuilder(
-tween: Tween(begin: 0.0, end: isSelected ? 1.0 : 0.0),
-duration: const Duration(milliseconds: 420),
-curve: Curves.easeInOutCubic,
-onEnd: () {
-if (isSelected && ctx.mounted && !isRevealed) {
-setDialogState(() => isRevealed = true);
-}
-},
-builder: (context, val, _) {
-final bool showFront = val >= 0.5;
-final double angle = val * pi;
-final double scaleX = cos(angle).abs().clamp(0.02, 1.0);
-final double popScale = 1.0 + 0.14 * sin(angle);
-return Transform.scale(
-scale: popScale,
-child: Transform(
-alignment: Alignment.center,
-transform: Matrix4.diagonal3Values(scaleX, 1.0, 1.0),
-child: Material(
-color: Colors.transparent,
-child: InkWell(
-borderRadius: BorderRadius.circular(12),
-onTap: selectedIndex != null
-? null
-: () {
-SoundFX.step();
-setDialogState(() => selectedIndex = idx);
-},
-child: Ink(
-decoration: BoxDecoration(
-borderRadius: BorderRadius.circular(12),
-gradient: LinearGradient(
-begin: Alignment.topLeft,
-end: Alignment.bottomRight,
-colors: showFront
-? [Colors.amber.shade300, Colors.orange.shade500]
-: [Colors.deepOrange.shade600, Colors.orange.shade900],
-),
-border: Border.all(
-color: showFront ? Colors.white : Colors.amberAccent,
-width: showFront ? 2.4 : 1.8,
-),
-boxShadow: const [
-BoxShadow(
-color: Colors.black45,
-blurRadius: 4,
-offset: Offset(0, 2),
-),
-],
-),
-child: showFront
-? Column(
-mainAxisAlignment: MainAxisAlignment.center,
-children: [
-const Icon(Icons.auto_awesome, color: Colors.black87, size: 30),
-const SizedBox(height: 4),
-Text(
-tr('ШАНС', 'CHANCE'),
-style: const TextStyle(
-color: Colors.black87,
-fontWeight: FontWeight.w900,
-fontSize: 11,
-),
-),
-],
-)
-: Column(
-mainAxisAlignment: MainAxisAlignment.center,
-children: [
-const Icon(Icons.help_outline_rounded, color: Colors.amberAccent, size: 30),
-const SizedBox(height: 4),
+const SizedBox(height: 3),
 Text(
 '${idx + 1}',
 style: const TextStyle(
@@ -1492,6 +1444,7 @@ fontSize: 13,
 ),
 ),
 ),
+),
 );
 },
 );
@@ -1499,6 +1452,46 @@ fontSize: 13,
 ),
 ],
 ),
+);
+},
+),
+AnimatedSize(
+duration: const Duration(milliseconds: 220),
+curve: Curves.easeOut,
+child: isFlipFinished
+? Padding(
+padding: const EdgeInsets.only(top: 14),
+child: SizedBox(
+width: double.infinity,
+child: ElevatedButton(
+onPressed: () {
+SoundFX.step();
+Navigator.pop(ctx);
+},
+style: ElevatedButton.styleFrom(
+backgroundColor: isPositive
+? Colors.teal.shade600
+: Colors.orange.shade800,
+foregroundColor: Colors.white,
+padding: const EdgeInsets.symmetric(vertical: 12),
+shape: RoundedRectangleBorder(
+borderRadius: BorderRadius.circular(12),
+),
+),
+child: Text(
+tr('ПРИНЯТЬ', 'ACCEPT'),
+style: const TextStyle(
+fontWeight: FontWeight.w900,
+fontSize: 15,
+letterSpacing: 1.0,
+),
+),
+),
+),
+)
+: const SizedBox.shrink(),
+),
+],
 ),
 ),
 );
@@ -1776,7 +1769,7 @@ Text(statusText, style: const TextStyle(color: Colors.white70, fontSize: 13)),
 actions: done
 ? [
 ElevatedButton(
-onPressed: () {
+onPressed: () async {
 if (highestBidder != null) {
 SoundFX.action();
 setState(() {
@@ -1795,7 +1788,10 @@ _addLog(tr(
 ));
 
 }
-Navigator.pop(ctx);
+  Navigator.pop(ctx);
+  if (highestBidder != null) {
+    await _animateCrestToPlayer(highestBidder!, tile);
+  }
 },
 style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade600, foregroundColor: Colors.white),
 child: Text(tr('Завершить аукцион', 'Finish Auction')),
@@ -2631,14 +2627,96 @@ _confirmNewGameDialog(isInitial: true);
       ),
     );
   }
-
 int _countProperties(int playerIdx) {
 return board.where((t) => t.owner == playerIdx).length;
 }
+  Future<void> _animateCrestToPlayer(int playerIdx, BoardTile tile) async {
+    if (tile.imagePath == null || !mounted) return;
+
+    final boardBox = _boardKey.currentContext?.findRenderObject() as RenderBox?;
+    final badgeBox = _playerBadgeKeys[playerIdx].currentContext?.findRenderObject() as RenderBox?;
+    if (boardBox == null || badgeBox == null) return;
+
+    final int bIdx = board.indexOf(tile);
+    if (bIdx == -1) return;
+
+    final int row = bIdx <= 10 ? 10 : (bIdx <= 20 ? 20 - bIdx : (bIdx <= 30 ? 0 : bIdx - 30));
+    final int col = bIdx <= 10 ? 10 - bIdx : (bIdx <= 20 ? 0 : (bIdx <= 30 ? bIdx - 20 : 10));
+
+    final Offset boardTopLeft = boardBox.localToGlobal(Offset.zero);
+    final double cellW = boardBox.size.width / 11;
+    final double cellH = boardBox.size.height / 11;
+
+    final Offset startCenter = Offset(
+      boardTopLeft.dx + (col + 0.5) * cellW,
+      boardTopLeft.dy + (row + 0.5) * cellH,
+    );
+
+    final Offset badgeTopLeft = badgeBox.localToGlobal(Offset.zero);
+    final Offset endCenter = Offset(
+      badgeTopLeft.dx + badgeBox.size.width / 2,
+      badgeTopLeft.dy + badgeBox.size.height / 2,
+    );
+
+    late OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => _FlyingCrestWidget(
+        imagePath: tile.imagePath!,
+        borderColor: _colorOf(playerIdx),
+        start: startCenter,
+        end: endCenter,
+        onComplete: () {
+          if (entry.mounted) entry.remove();
+        },
+      ),
+    );
+
+    Overlay.of(context).insert(entry);
+    await Future.delayed(const Duration(milliseconds: 1650));
+  }
+
+  Future<void> _animateMoneyTransfer(int fromPlayerIdx, int toPlayerIdx, int amount) async {
+    if (!mounted || fromPlayerIdx == toPlayerIdx || amount <= 0) return;
+
+    final fromBox = _playerBadgeKeys[fromPlayerIdx].currentContext?.findRenderObject() as RenderBox?;
+    final toBox = _playerBadgeKeys[toPlayerIdx].currentContext?.findRenderObject() as RenderBox?;
+    if (fromBox == null || toBox == null) return;
+
+    final Offset fromTopLeft = fromBox.localToGlobal(Offset.zero);
+    final Offset startCenter = Offset(
+      fromTopLeft.dx + fromBox.size.width / 2,
+      fromTopLeft.dy + fromBox.size.height / 2,
+    );
+
+    final Offset toTopLeft = toBox.localToGlobal(Offset.zero);
+    final Offset endCenter = Offset(
+      toTopLeft.dx + toBox.size.width / 2,
+      toTopLeft.dy + toBox.size.height / 2,
+    );
+
+    late OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => _FlyingMoneyWidget(
+        amount: amount,
+        fromColor: _colorOf(fromPlayerIdx),
+        toColor: _colorOf(toPlayerIdx),
+        start: startCenter,
+        end: endCenter,
+        onComplete: () {
+          if (entry.mounted) entry.remove();
+        },
+      ),
+    );
+
+    Overlay.of(context).insert(entry);
+    await Future.delayed(const Duration(milliseconds: 950));
+  }
+
   @override
   Widget build(BuildContext context) {
     Widget buildBoard({required bool showCenterPanel}) {
       return BoardGridWidget(
+        key: _boardKey,
         isGameStarted: isGameStarted,
         board: board,
         playerCount: playerCount,
@@ -2688,42 +2766,45 @@ return board.where((t) => t.owner == playerIdx).length;
     );
   }
 
-Widget _buildControlPanel({bool isCompact = false}) {
-  bool humanTurn = !isBot[currentPlayer] && !isBankrupt[currentPlayer];
-  bool inDebt = humanTurn && money[currentPlayer] < 0;
-  bool jailedTurn = humanTurn && inJail[currentPlayer];
-  bool canOpenProps = !isAnimating && humanTurn && _countProperties(currentPlayer) > 0;
-  bool hasTradePartner = [
-    for (int i = 0; i < playerCount; i++)
-      if (i != currentPlayer && !isBankrupt[i] && _countProperties(i) > 0) i
-  ].isNotEmpty;
-  bool canOpenTrade = !isAnimating && humanTurn && _countProperties(currentPlayer) > 0 && hasTradePartner;
-  return Container(
-    padding: EdgeInsets.all(isCompact ? 8 : 12),
-    decoration: BoxDecoration(
-      color: Colors.blueGrey.shade900.withValues(alpha: 0.82),
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(
-        color: Colors.amberAccent,
-        width: 1.0,
+  Widget _buildControlPanel({bool isCompact = false}) {
+    bool humanTurn = !isBot[currentPlayer] && !isBankrupt[currentPlayer];
+    bool inDebt = humanTurn && money[currentPlayer] < 0;
+    bool jailedTurn = humanTurn && inJail[currentPlayer];
+    bool canOpenProps = !isAnimating && humanTurn && _countProperties(currentPlayer) > 0;
+    bool hasTradePartner = [
+      for (int i = 0; i < playerCount; i++)
+        if (i != currentPlayer && !isBankrupt[i] && _countProperties(i) > 0) i
+    ].isNotEmpty;
+    bool canOpenTrade = !isAnimating && humanTurn && _countProperties(currentPlayer) > 0 && hasTradePartner;
+
+    return Container(
+      padding: EdgeInsets.all(isCompact ? 8 : 12),
+      decoration: BoxDecoration(
+        color: Colors.blueGrey.shade900.withValues(alpha: 0.82),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: Colors.amberAccent,
+          width: 1.0,
+        ),
       ),
-    ),
-    child: Column(
-crossAxisAlignment: CrossAxisAlignment.stretch,
-children: [
-            Row(
-              children: [
-                if (isCompact && playerCount > 2)
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          children: [
-                            for (int i = 0; i < 2; i++)
-                              Expanded(
-                                child: Padding(
-                                  padding: EdgeInsets.only(right: i == 1 ? 0 : 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              if (isCompact && playerCount > 2)
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          for (int i = 0; i < 2; i++)
+                            Expanded(
+                              child: Padding(
+                                padding: EdgeInsets.only(right: i == 1 ? 0 : 6),
+                                child: KeyedSubtree(
+                                  key: _playerBadgeKeys[i],
                                   child: _playerBadge(
                                     _playerName(i),
                                     money[i],
@@ -2736,15 +2817,18 @@ children: [
                                   ),
                                 ),
                               ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            for (int i = 2; i < playerCount; i++)
-                              Expanded(
-                                child: Padding(
-                                  padding: EdgeInsets.only(right: i == playerCount - 1 ? 0 : 6),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          for (int i = 2; i < playerCount; i++)
+                            Expanded(
+                              child: Padding(
+                                padding: EdgeInsets.only(right: i == playerCount - 1 ? 0 : 6),
+                                child: KeyedSubtree(
+                                  key: _playerBadgeKeys[i],
                                   child: _playerBadge(
                                     _playerName(i),
                                     money[i],
@@ -2757,17 +2841,20 @@ children: [
                                   ),
                                 ),
                               ),
-                            if (playerCount == 3) const Spacer(),
-                          ],
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  ...List.generate(playerCount, (i) {
-                    return Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.only(right: i == playerCount - 1 ? 0 : 6),
+                            ),
+                          if (playerCount == 3) const Spacer(),
+                        ],
+                      ),
+                    ],
+                  ),
+                )
+              else
+                ...List.generate(playerCount, (i) {
+                  return Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(right: i == playerCount - 1 ? 0 : 6),
+                      child: KeyedSubtree(
+                        key: _playerBadgeKeys[i],
                         child: _playerBadge(
                           _playerName(i),
                           money[i],
@@ -2779,134 +2866,134 @@ children: [
                           jailed: inJail[i],
                         ),
                       ),
-                    );
-                  }),
-                const SizedBox(width: 4),
-Column(
-mainAxisSize: MainAxisSize.min,
-children: [
-IconButton(
-visualDensity: VisualDensity.compact,
-onPressed: () {
-setState(() => SoundFX.enabled = !SoundFX.enabled);
-_saveGame();
-},
-tooltip: SoundFX.enabled ? tr('Выключить звук', 'Mute sound') : tr('Включить звук', 'Unmute sound'),
-icon: Icon(
-SoundFX.enabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-color: SoundFX.enabled ? Colors.tealAccent : Colors.white38,
-size: 22,
-),
-),
+                    ),
+                  );
+                }),
+              const SizedBox(width: 4),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      setState(() => SoundFX.enabled = !SoundFX.enabled);
+                      _saveGame();
+                    },
+                    tooltip: SoundFX.enabled ? tr('Выключить звук', 'Mute sound') : tr('Включить звук', 'Unmute sound'),
+                    icon: Icon(
+                      SoundFX.enabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                      color: SoundFX.enabled ? Colors.tealAccent : Colors.white38,
+                      size: 22,
+                    ),
+                  ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     onPressed: _showRulesDialog,
                     tooltip: tr('Правила и подсказки', 'Rules & Tips'),
                     icon: const Icon(Icons.help_outline_rounded, color: Colors.amberAccent, size: 22),
                   ),
-IconButton(
-visualDensity: VisualDensity.compact,
-onPressed: !isAnimating ? () => _confirmNewGameDialog() : null,
-tooltip: tr('Новая игра / Игроки', 'New Game / Players'),
-icon: const Icon(Icons.refresh_rounded, color: Colors.white70, size: 22),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: !isAnimating ? () => _confirmNewGameDialog() : null,
+                    tooltip: tr('Новая игра / Игроки', 'New Game / Players'),
+                    icon: const Icon(Icons.refresh_rounded, color: Colors.white70, size: 22),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              DiceBoxWidget(val: dice1, seedOffset: 0, isRollingDice: isRollingDice),
+              const SizedBox(width: 10),
+              DiceBoxWidget(val: dice2, seedOffset: 1, isRollingDice: isRollingDice),
+              const SizedBox(width: 12),
+              Expanded(
+                child: (jailedTurn && difficulty == BotDifficulty.hard)
+                    ? Row(
+                        children: [
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              onPressed: !isAnimating
+                                  ? () {
+                                      SoundFX.step();
+_takeTurn();
+}
+: null,
+icon: const Icon(Icons.casino, size: 20),
+label: Text(
+'${tr('ДУБЛЬ', 'DOUBLES')} (${jailTurns[currentPlayer] + 1}/3)',
+textAlign: TextAlign.center,
 ),
-],
+style: ElevatedButton.styleFrom(
+backgroundColor: Colors.teal.shade600,
+foregroundColor: Colors.white,
+disabledBackgroundColor: Colors.blueGrey.shade700,
+disabledForegroundColor: Colors.white54,
+padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
 ),
-],
 ),
-const SizedBox(height: 10),
-Row(
-children: [
-  DiceBoxWidget(val: dice1, seedOffset: 0, isRollingDice: isRollingDice),
-  const SizedBox(width: 10),
-  DiceBoxWidget(val: dice2, seedOffset: 1, isRollingDice: isRollingDice),
-  const SizedBox(width: 12),
-
+),
+const SizedBox(width: 6),
 Expanded(
-  child: (jailedTurn && difficulty == BotDifficulty.hard)
-      ? Row(
-          children: [
-            Expanded(
-              child: ElevatedButton.icon(
-                onPressed: !isAnimating
-                    ? () {
-                        SoundFX.step();
-                        _takeTurn();
-                      }
-                    : null,
-                icon: const Icon(Icons.casino, size: 20),
-                label: Text(
-                  '${tr('ДУБЛЬ', 'DOUBLES')} (${jailTurns[currentPlayer] + 1}/3)',
-                  textAlign: TextAlign.center,
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.teal.shade600,
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: Colors.blueGrey.shade700,
-                  disabledForegroundColor: Colors.white54,
-                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: ElevatedButton.icon(
-                onPressed: (!isAnimating && money[currentPlayer] >= 50) ? _payJailFine : null,
-                icon: const Icon(Icons.lock_open_rounded, size: 20),
-                label: Text(
-                  tr('ВЫЙТИ (-50)', 'PAY 50'),
-                  textAlign: TextAlign.center,
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.amber.shade800,
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: Colors.blueGrey.shade700,
-                  disabledForegroundColor: Colors.white54,
-                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ),
-          ],
-        )
-      : ElevatedButton.icon(
-          onPressed: (humanTurn && !isAnimating)
-              ? () {
-                  SoundFX.step();
-                  _takeTurn();
-                }
-              : null,
-          icon: Icon(
-            inDebt
-                ? Icons.warning_amber_rounded
-                : (jailedTurn ? Icons.lock_clock : Icons.casino),
-            size: 22,
-          ),
-          label: Text(
-            inDebt
-                ? tr('ПОГАСИТЬ ДОЛГ', 'PAY DEBT')
-                : (jailedTurn
-                    ? tr('ПРОПУСТИТЬ ХОД', 'SKIP TURN')
-                    : (humanTurn
-                        ? '${tr('БРОСИТЬ', 'ROLL')} (${_playerName(currentPlayer)})'
-                        : '${tr('ХОД:', 'TURN:')} ${_playerName(currentPlayer)}')),
-            textAlign: TextAlign.center,
-          ),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: inDebt
-                ? Colors.orange.shade800
-                : (jailedTurn ? Colors.red.shade700 : Colors.teal.shade600),
-            foregroundColor: Colors.white,
-            disabledBackgroundColor: Colors.blueGrey.shade700,
-            disabledForegroundColor: Colors.white54,
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-          ),
-        ),
+child: ElevatedButton.icon(
+onPressed: (!isAnimating && money[currentPlayer] >= 50) ? _payJailFine : null,
+icon: const Icon(Icons.lock_open_rounded, size: 20),
+label: Text(
+tr('ВЫЙТИ (-50)', 'PAY 50'),
+textAlign: TextAlign.center,
+),
+style: ElevatedButton.styleFrom(
+backgroundColor: Colors.amber.shade800,
+foregroundColor: Colors.white,
+disabledBackgroundColor: Colors.blueGrey.shade700,
+disabledForegroundColor: Colors.white54,
+padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+),
+),
+),
+],
+)
+: ElevatedButton.icon(
+onPressed: (humanTurn && !isAnimating)
+? () {
+SoundFX.step();
+_takeTurn();
+}
+: null,
+icon: Icon(
+inDebt
+? Icons.warning_amber_rounded
+: (jailedTurn ? Icons.lock_clock : Icons.casino),
+size: 22,
+),
+label: Text(
+inDebt
+? tr('ПОГАСИТЬ ДОЛГ', 'PAY DEBT')
+: (jailedTurn
+? tr('ПРОПУСТИТЬ ХОД', 'SKIP TURN')
+: (humanTurn
+? '${tr('БРОСИТЬ', 'ROLL')} (${_playerName(currentPlayer)})'
+: '${tr('ХОД:', 'TURN:')} ${_playerName(currentPlayer)}')),
+textAlign: TextAlign.center,
+),
+style: ElevatedButton.styleFrom(
+backgroundColor: inDebt
+? Colors.orange.shade800
+: (jailedTurn ? Colors.red.shade700 : Colors.teal.shade600),
+foregroundColor: Colors.white,
+disabledBackgroundColor: Colors.blueGrey.shade700,
+disabledForegroundColor: Colors.white54,
+padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+),
+),
 ),
 ],
 ),
@@ -2953,113 +3040,374 @@ textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
 ],
 ),
 const SizedBox(height: 8),
-            Text(
-              tr(
-                'Журнал событий (нажмите на клетку для справки):',
-                'Event Log (tap a tile for info):',
-              ),
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white70),
-            ),
-
+Text(
+tr(
+'Журнал событий (нажмите на клетку для справки):',
+'Event Log (tap a tile for info):',
+),
+style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white70),
+),
 Divider(height: 8, color: Colors.blueGrey.shade700),
 Expanded(
-  child: ListView.builder(
-    itemCount: logs.length,
-    itemBuilder: (context, i) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Text(
-        '• ${logs[i]}',
-        style: TextStyle(
-          fontSize: i == 0 ? 15 : 12,
-          fontWeight: i == 0 ? FontWeight.w600 : FontWeight.normal,
-          color: _logColorFor(logs[i], i == 0),
-        ),
-      ),
-    ),
-  ),
+child: ListView.builder(
+itemCount: logs.length,
+itemBuilder: (context, i) => Padding(
+padding: const EdgeInsets.symmetric(vertical: 2),
+child: Text(
+'• ${logs[i]}',
+style: TextStyle(
+fontSize: i == 0 ? 15 : 12,
+fontWeight: i == 0 ? FontWeight.w600 : FontWeight.normal,
+color: _logColorFor(logs[i], i == 0),
 ),
-
+),
+),
+),
+),
 ],
 ),
 );
 }
 Widget _playerBadge(
-  String title,
-  int balance,
-  int propsCount,
-  Color color,
-  bool active, {
-  bool isBot = false,
-  bool bankrupt = false,
-  bool jailed = false,
+String title,
+int balance,
+int propsCount,
+Color color,
+bool active, {
+bool isBot = false,
+bool bankrupt = false,
+bool jailed = false,
 }) {
-  return Opacity(
-    opacity: bankrupt ? 0.45 : 1.0,
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-      decoration: BoxDecoration(
-        color: active ? color.withValues(alpha: 0.25) : Colors.blueGrey.shade800,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: active ? color : Colors.blueGrey.shade700,
-          width: 1.5,
-        ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+return Opacity(
+opacity: bankrupt ? 0.45 : 1.0,
+child: Container(
+padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+decoration: BoxDecoration(
+color: active ? color.withValues(alpha: 0.25) : Colors.blueGrey.shade800,
+borderRadius: BorderRadius.circular(8),
+border: Border.all(
+color: active ? color : Colors.blueGrey.shade700,
+width: 1.5,
+),
+),
+child: Column(
+mainAxisSize: MainAxisSize.min,
+children: [
+Row(
+mainAxisAlignment: MainAxisAlignment.center,
+children: [
+Icon(
+isBot ? Icons.smart_toy_outlined : Icons.person,
+size: 11,
+color: color,
+),
+const SizedBox(width: 3),
+Flexible(
+child: Text(
+title,
+maxLines: 1,
+overflow: TextOverflow.ellipsis,
+style: TextStyle(
+fontWeight: FontWeight.bold,
+fontSize: 10.5,
+color: color,
+height: 1.1,
+),
+),
+),
+],
+),
+const SizedBox(height: 1),
+FittedBox(
+fit: BoxFit.scaleDown,
+child: Text(
+bankrupt ? tr('БАНКРОТ', 'BANKRUPT') : '$balance',
+maxLines: 1,
+style: TextStyle(
+fontSize: bankrupt ? 11 : 13.5,
+fontWeight: FontWeight.w900,
+color: bankrupt ? Colors.redAccent : Colors.white,
+height: 1.1,
+),
+),
+),
+Text(
+jailed && !bankrupt
+? tr('🔒 В ТЮРЬМЕ', '🔒 IN JAIL')
+: '${tr('Поля', 'Props')}: $propsCount',
+style: TextStyle(
+fontSize: 9.5,
+height: 1.1,
+fontWeight: jailed && !bankrupt ? FontWeight.bold : FontWeight.normal,
+color: jailed && !bankrupt ? Colors.redAccent : Colors.white60,
+),
+),
+],
+),
+),
+);
+}
+}
+class _FlyingCrestWidget extends StatefulWidget {
+final String imagePath;
+final Color borderColor;
+final Offset start;
+final Offset end;
+final VoidCallback onComplete;
+const _FlyingCrestWidget({
+required this.imagePath,
+required this.borderColor,
+required this.start,
+required this.end,
+required this.onComplete,
+});
+@override
+State<_FlyingCrestWidget> createState() => _FlyingCrestWidgetState();
+}
+class _FlyingCrestWidgetState extends State<_FlyingCrestWidget>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1750),
+    )..forward().whenComplete(widget.onComplete);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (context, child) {
+          final double v = _ctrl.value;
+
+          final double flyT = (v / 0.37).clamp(0.0, 1.0);
+          final double t = Curves.easeInOutCubic.transform(flyT);
+
+          final double arcY = -45.0 * sin(t * pi);
+          final Offset pos = Offset.lerp(widget.start, widget.end, t)! + Offset(0, arcY);
+
+          final double scale = t < 0.35
+              ? (1.0 + (t / 0.35) * 0.35)
+              : (1.35 - ((t - 0.35) / 0.65) * 0.60);
+
+          final double opacity = v > 0.92 ? (1.0 - (v - 0.92) / 0.08) : 1.0;
+
+          const double size = 56.0;
+          return Stack(
             children: [
-              Icon(
-                isBot ? Icons.smart_toy_outlined : Icons.person,
-                size: 11,
-                color: color,
-              ),
-              const SizedBox(width: 3),
-              Flexible(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 10.5,
-                    color: color,
-                    height: 1.1,
+              Positioned(
+                left: pos.dx - size / 2,
+                top: pos.dy - size / 2,
+                child: Opacity(
+                  opacity: opacity.clamp(0.0, 1.0),
+                  child: Transform.scale(
+                    scale: scale,
+                    child: Container(
+                      width: size,
+                      height: size,
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: widget.borderColor, width: 3),
+                        boxShadow: [
+                          BoxShadow(
+                            color: widget.borderColor.withValues(alpha: 0.85),
+                            blurRadius: 14,
+                            spreadRadius: 2,
+                          ),
+                          const BoxShadow(
+                            color: Colors.black54,
+                            blurRadius: 8,
+                            offset: Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: ClipOval(
+                        child: Image.asset(widget.imagePath, fit: BoxFit.contain),
+                      ),
+                    ),
                   ),
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 1),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              bankrupt ? tr('БАНКРОТ', 'BANKRUPT') : '$balance',
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: bankrupt ? 11 : 13.5,
-                fontWeight: FontWeight.w900,
-                color: bankrupt ? Colors.redAccent : Colors.white,
-                height: 1.1,
-              ),
-            ),
-          ),
-          Text(
-            jailed && !bankrupt
-                ? tr('🔒 В ТЮРЬМЕ', '🔒 IN JAIL')
-                : '${tr('Поля', 'Props')}: $propsCount',
-            style: TextStyle(
-              fontSize: 9.5,
-              height: 1.1,
-              fontWeight: jailed && !bankrupt ? FontWeight.bold : FontWeight.normal,
-              color: jailed && !bankrupt ? Colors.redAccent : Colors.white60,
-            ),
-          ),
-        ],
+          );
+        },
       ),
-    ),
-  );
+    );
+  }
+}
+class _FlyingMoneyWidget extends StatefulWidget {
+  final int amount;
+  final Color fromColor;
+  final Color toColor;
+  final Offset start;
+  final Offset end;
+  final VoidCallback onComplete;
+
+  const _FlyingMoneyWidget({
+    required this.amount,
+    required this.fromColor,
+    required this.toColor,
+    required this.start,
+    required this.end,
+    required this.onComplete,
+  });
+
+  @override
+  State<_FlyingMoneyWidget> createState() => _FlyingMoneyWidgetState();
+}
+
+class _FlyingMoneyWidgetState extends State<_FlyingMoneyWidget>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1050),
+    )..forward().whenComplete(widget.onComplete);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (context, child) {
+          final double v = _ctrl.value;
+          // 4 элемента летят с небольшим каскадным отставанием (3 монетки + главная плашка с суммой)
+          const int count = 4;
+
+          return Stack(
+            children: [
+              for (int i = 0; i < count; i++)
+                Builder(
+                  builder: (_) {
+                    final double delay = i * 0.08;
+                    final double rawT = ((v - delay) / (1.0 - delay * (count - 1))).clamp(0.0, 1.0);
+                    if (rawT <= 0.0) return const SizedBox.shrink();
+
+                    final double t = Curves.easeInOutCubic.transform(rawT);
+                    // Высота дуги: вверх, если бейджи рядом по горизонтали
+                    final double arcY = -36.0 * sin(t * pi);
+                    final Offset pos = Offset.lerp(widget.start, widget.end, t)! + Offset(0, arcY);
+
+                    final double opacity = rawT > 0.85 ? (1.0 - (rawT - 0.85) / 0.15) : 1.0;
+                    final double scale = 0.85 + 0.25 * sin(t * pi);
+
+                    // Последний элемент (i == count - 1) — яркая купюра/бейдж с точной суммой аренды
+                    final bool isBadge = i == count - 1;
+
+                    if (isBadge) {
+                      return Positioned(
+                        left: pos.dx - 64,
+                        top: pos.dy - 28,
+                        child: Opacity(
+                          opacity: opacity.clamp(0.0, 1.0),
+                          child: Transform.scale(
+                            scale: scale,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [Colors.green.shade600, Colors.teal.shade800],
+                                ),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: Colors.amberAccent, width: 2.5),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Colors.black54,
+                                    blurRadius: 10,
+                                    offset: Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.payments_rounded, color: Colors.amberAccent, size: 30),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '${widget.amount}',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 24,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+
+                    // Первые 3 элемента — золотые монеты (увеличены в 2 раза)
+                    return Positioned(
+                      left: pos.dx - 22,
+                      top: pos.dy - 22,
+                      child: Opacity(
+                        opacity: opacity.clamp(0.0, 1.0),
+                        child: Transform.scale(
+                          scale: scale,
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: RadialGradient(
+                                colors: [Colors.yellow.shade200, Colors.amber.shade700],
+                              ),
+                              border: Border.all(color: Colors.orange.shade900, width: 2.5),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Colors.black45,
+                                  blurRadius: 6,
+                                  offset: Offset(0, 3),
+                                ),
+                              ],
+                            ),
+                            child: const Center(
+                              child: Text(
+                                '\$',
+                                style: TextStyle(
+                                  color: Colors.black87,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 24,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+            ],
+          );
+        },
+      ),
+    );
   }
 }

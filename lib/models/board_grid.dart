@@ -206,7 +206,7 @@ class BoardGridWidget extends StatelessWidget {
                                 Text(
                                   tile.owner == null
                                       ? '${tile.price}'
-                                      : 'R:${calculateRent(tile)}',
+                                      : '-:${calculateRent(tile)}',
                                   style: const TextStyle(
                                     fontSize: 9.5,
                                     fontWeight: FontWeight.w900,
