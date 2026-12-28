@@ -103,6 +103,9 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   bool isAnimating = false;
   bool isRollingDice = false;
   bool isGameStarted = false;
+  bool isOnlineMode = false;
+  String? onlineRoomCode;
+  int? myOnlinePlayerIndex;
   bool isDeclinedTile = false;
 
   List<String> logs = [tr('Добро пожаловать в Монополию!', 'Welcome to Monopoly!')];
@@ -185,7 +188,14 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
       final raw = prefs.getString(_saveKey);
       if (raw == null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _confirmNewGameDialog(isInitial: true);
+          if (mounted) {
+            final String? invitedRoom = Uri.base.queryParameters['room'];
+            _showGameModeDialog(
+              prefilledRoomCode: (invitedRoom != null && invitedRoom.isNotEmpty)
+                  ? invitedRoom
+                  : null,
+            );
+          }
         });
         return;
       }
@@ -275,6 +285,447 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
       }
   }
 
+  void _showGameModeDialog({String? prefilledRoomCode}) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              backgroundColor: Colors.blueGrey.shade900,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(
+                  color: Colors.amberAccent.withValues(alpha: 0.7),
+                  width: 1.5,
+                ),
+              ),
+              title: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.casino_rounded, color: Colors.amberAccent, size: 26),
+                  const SizedBox(width: 8),
+                  Text(
+                    tr('ВЫБОР РЕЖИМА ИГРЫ', 'SELECT GAME MODE'),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 18,
+                      letterSpacing: 1.0,
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 400,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Переключатель языка игры
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: ChoiceChip(
+                              color: WidgetStateProperty.resolveWith(
+                                (states) => states.contains(WidgetState.selected)
+                                    ? Colors.teal.shade600
+                                    : Colors.white12,
+                              ),
+                              label: const SizedBox(
+                                width: double.infinity,
+                                child: Text('🇷🇺 Русский', textAlign: TextAlign.center),
+                              ),
+                              selected: !isEnglish,
+                              selectedColor: Colors.teal.shade600,
+                              labelStyle: TextStyle(
+                                color: !isEnglish ? Colors.white : Colors.white70,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              onSelected: (_) {
+                                SoundFX.step();
+                                setDialogState(() => isEnglish = false);
+                                setState(() {
+                                  _initBoard();
+                                  if (playerNames.length >= 2 &&
+                                      playerNames[1].startsWith('Bot')) {
+                                    playerNames[1] = 'Бот 1';
+                                  }
+                                });
+                              },
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: ChoiceChip(
+                              color: WidgetStateProperty.resolveWith(
+                                (states) => states.contains(WidgetState.selected)
+                                    ? Colors.teal.shade600
+                                    : Colors.white12,
+                              ),
+                              label: const SizedBox(
+                                width: double.infinity,
+                                child: Text('🇬🇧 English', textAlign: TextAlign.center),
+                              ),
+                              selected: isEnglish,
+                              selectedColor: Colors.teal.shade600,
+                              labelStyle: TextStyle(
+                                color: isEnglish ? Colors.white : Colors.white70,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              onSelected: (_) {
+                                SoundFX.step();
+                                setDialogState(() => isEnglish = true);
+                                setState(() {
+                                  _initBoard();
+                                  if (playerNames.length >= 2 &&
+                                      playerNames[1].startsWith('Бот')) {
+                                    playerNames[1] = 'Bot 1';
+                                  }
+                                });
+                              },
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Вариант 1: На этом устройстве
+                    Container(
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF00897B), Color(0xFF00BFA5)],
+                        ),
+                        border: Border.all(color: Colors.amberAccent, width: 2),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.amberAccent.withValues(alpha: 0.45),
+                            blurRadius: 14,
+                            spreadRadius: 1,
+                          ),
+                        ],
+                      ),
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          shadowColor: Colors.transparent,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: () {
+                          SoundFX.unlock();
+                          SoundFX.action();
+                          setState(() {
+                            isOnlineMode = false;
+                            onlineRoomCode = null;
+                            myOnlinePlayerIndex = null;
+                          });
+                          Navigator.pop(ctx);
+                          _confirmNewGameDialog();
+                        },
+                        child: Row(
+                          children: [
+                            const Icon(Icons.tablet_mac_rounded, size: 30, color: Colors.amberAccent),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    tr('НА ЭТОМ УСТРОЙСТВЕ', 'ON THIS DEVICE'),
+                                    style: const TextStyle(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: 0.8,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    tr('Играть вдвоём–вчетвером или против ботов', 'Play with friends locally or vs bots'),
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: Colors.white70,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(Icons.arrow_forward_ios_rounded, size: 18, color: Colors.white70),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Вариант 2: Онлайн по приглашению
+                    Container(
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF1565C0), Color(0xFF283593)],
+                        ),
+                        border: Border.all(
+                          color: Colors.lightBlueAccent.withValues(alpha: 0.85),
+                          width: 1.8,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.lightBlueAccent.withValues(alpha: 0.35),
+                            blurRadius: 12,
+                          ),
+                        ],
+                      ),
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          shadowColor: Colors.transparent,
+                          foregroundColor: Colors.white,
+padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+shape: RoundedRectangleBorder(
+borderRadius: BorderRadius.circular(12),
+),
+),
+onPressed: () {
+SoundFX.unlock();
+SoundFX.action();
+Navigator.pop(ctx);
+_showOnlineLobbyDialog(prefilledRoomCode: prefilledRoomCode);
+},
+child: Row(
+children: [
+const Icon(Icons.public_rounded, size: 30, color: Colors.lightBlueAccent),
+const SizedBox(width: 12),
+Expanded(
+child: Column(
+crossAxisAlignment: CrossAxisAlignment.start,
+children: [
+Text(
+tr('ОНЛАЙН ПО ПРИГЛАШЕНИЮ', 'ONLINE BY INVITE'),
+style: const TextStyle(
+fontSize: 15.5,
+fontWeight: FontWeight.w900,
+letterSpacing: 0.8,
+),
+),
+const SizedBox(height: 2),
+Text(
+tr('Создать комнату или войти по коду / ссылке', 'Create a room or join with code / link'),
+style: const TextStyle(
+fontSize: 11.5,
+fontWeight: FontWeight.w500,
+color: Colors.white70,
+),
+),
+],
+),
+),
+const Icon(Icons.arrow_forward_ios_rounded, size: 18, color: Colors.white70),
+],
+),
+),
+),
+],
+),
+),
+);
+},
+);
+},
+);
+}
+
+void _showOnlineLobbyDialog({String? prefilledRoomCode}) {
+    final TextEditingController nameCtrl = TextEditingController(text: 'ООА');
+    final TextEditingController codeCtrl = TextEditingController(text: prefilledRoomCode ?? '');
+    bool isCreating = prefilledRoomCode == null;
+    final String generatedCode = (1000 + (DateTime.now().millisecondsSinceEpoch % 9000)).toString();
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final String activeCode = isCreating ? generatedCode : codeCtrl.text.trim();
+            final String inviteLink = '${Uri.base.origin}${Uri.base.path}?room=$activeCode';
+
+            return AlertDialog(
+              backgroundColor: Colors.blueGrey.shade900,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: const BorderSide(color: Colors.lightBlueAccent, width: 1.5),
+              ),
+              title: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white70, size: 20),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _showGameModeDialog();
+                    },
+                  ),
+                  Expanded(
+                    child: Text(
+                      tr('ОНЛАЙН-КОМНАТА', 'ONLINE ROOM'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 17,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 40),
+                ],
+              ),
+              content: SizedBox(
+                width: 410,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ChoiceChip(
+                            label: Center(child: Text(tr('Создать комнату', 'Create Room'))),
+                            selected: isCreating,
+                            selectedColor: Colors.teal.shade600,
+                            labelStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                            onSelected: (_) => setDialogState(() => isCreating = true),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ChoiceChip(
+                            label: Center(child: Text(tr('Войти по коду', 'Join by Code'))),
+                            selected: !isCreating,
+                            selectedColor: Colors.blue.shade700,
+                            labelStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                            onSelected: (_) => setDialogState(() => isCreating = false),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: nameCtrl,
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                      decoration: InputDecoration(
+                        labelText: tr('Ваше имя в игре', 'Your Name'),
+                        labelStyle: const TextStyle(color: Colors.white70),
+                        filled: true,
+                        fillColor: Colors.blueGrey.shade800,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (isCreating) ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.blueGrey.shade800,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.6)),
+                        ),
+                        child: Column(
+                          children: [
+                            Text(
+                              tr('Код вашей комнаты:', 'Your Room Code:'),
+                              style: const TextStyle(color: Colors.white70, fontSize: 12),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              generatedCode,
+                              style: const TextStyle(
+                                color: Colors.amberAccent,
+                                fontSize: 28,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 4,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            SelectableText(
+                              inviteLink,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Colors.lightBlueAccent, fontSize: 11),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else ...[
+                      TextField(
+                        controller: codeCtrl,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        style: const TextStyle(
+                          color: Colors.amberAccent,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 3,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: tr('Введите код приглашения', 'Enter Invite Code'),
+                          labelStyle: const TextStyle(color: Colors.white70, letterSpacing: 0),
+                          counterText: '',
+                          filled: true,
+                          fillColor: Colors.blueGrey.shade800,
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+              actions: [
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.blue.shade600,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            tr(
+                              'Комната $activeCode готова! Подключите Firebase Firestore для синхронизации устройств.',
+                              'Room $activeCode ready! Connect Firebase Firestore to sync devices.',
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                    child: Text(
+                      isCreating ? tr('ОТКРЫТЬ ЛОББИ', 'OPEN LOBBY') : tr('ПРИСОЕДИНИТЬСЯ', 'JOIN ROOM'),
+                      style: const TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.2),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   void _confirmNewGameDialog({bool isInitial = false}) {
     if (isAnimating) return;
     int selectedCount = playerCount;
@@ -302,25 +753,6 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
       return i > 0;
     });
     final List<FocusNode> focusNodes = List.generate(4, (_) => FocusNode());
-    void applyLanguageNames(bool en) {
-      isEnglish = en;
-      for (int i = 0; i < 4; i++) {
-        final txt = controllers[i].text.trim();
-        if (en) {
-          if (txt.startsWith('Игрок ')) {
-            controllers[i].text = 'Player ${txt.substring(6)}';
-          } else if (txt.startsWith('Бот')) {
-            controllers[i].text = 'Bot';
-          }
-        } else {
-          if (txt.startsWith('Player ')) {
-            controllers[i].text = 'Игрок ${txt.substring(7)}';
-          } else if (txt.startsWith('Bot')) {
-            controllers[i].text = 'Бот';
-          }
-        }
-      }
-    }
     setState(() => isGameStarted = false);
     showDialog(
       context: context,
@@ -340,67 +772,6 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    tr('Язык игры / Language:', 'Language / Язык игры:'),
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 4),
-                          child: ChoiceChip(
-                            color: WidgetStateProperty.resolveWith(
-                              (states) => states.contains(WidgetState.selected) ? Colors.teal.shade600 : Colors.white12,
-                            ),
-                            label: const SizedBox(
-                              width: double.infinity,
-                              child: Text('🇷🇺 Русский', textAlign: TextAlign.center),
-                            ),
-                            selected: !isEnglish,
-                            selectedColor: Colors.teal.shade600,
-                            labelStyle: TextStyle(
-                              color: !isEnglish ? Colors.white : Colors.white70,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            onSelected: (_) {
-                              setDialogState(() => applyLanguageNames(false));
-                              setState(() => _initBoard());
-                            },
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.only(left: 4),
-                          child: ChoiceChip(
-                          color: WidgetStateProperty.resolveWith(
-                            (states) => states.contains(WidgetState.selected) ? Colors.teal.shade600 : Colors.white12,
-                          ),
-                        label: const SizedBox(
-                          width: double.infinity,
-                              child: Text('🇬🇧 English', textAlign: TextAlign.center),
-                            ),
-                            selected: isEnglish,
-                            selectedColor: Colors.teal.shade600,
-                            labelStyle: TextStyle(
-                              color: isEnglish ? Colors.white : Colors.white70,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            onSelected: (_) {
-                              setDialogState(() => applyLanguageNames(true));
-                              setState(() => _initBoard());
-                            },
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                   const SizedBox(height: 12),
                   Text(
                     tr('Количество игроков:', 'Number of players:'),
@@ -684,78 +1055,131 @@ style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
 ),
 ),
 ),
-actions: [
-if (!isInitial)
-TextButton(
-onPressed: () => Navigator.pop(ctx),
-child: Text(
-tr('Отмена', 'Cancel'),
-style: const TextStyle(color: Colors.white70),
-),
-),
-Container(
-  width: double.infinity,
-  height: 50,
-  decoration: BoxDecoration(
-    borderRadius: BorderRadius.circular(14),
-    gradient: const LinearGradient(
-      colors: [Color(0xFF00897B), Color(0xFF00BFA5)],
-    ),
-    border: Border.all(color: Colors.amberAccent, width: 2),
-    boxShadow: [
-      BoxShadow(
-        color: Colors.amberAccent.withValues(alpha: 0.55),
-        blurRadius: 16,
-        spreadRadius: 1,
+
+          actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
+          actions: [
+            Row(
+              children: [
+                // Кнопка НАЗАД слева
+                SizedBox(
+                  height: 50,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      SoundFX.step();
+                      Navigator.pop(ctx);
+                      _showGameModeDialog();
+                    },
+                    icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 16),
+                    label: Text(
+                      tr('НАЗАД', 'BACK'),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white70,
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.35),
+                        width: 1.5,
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+
+                // Золотая кнопка НАЧАТЬ ИГРУ справа
+                Expanded(
+                  child: Container(
+                    height: 50,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF00897B), Color(0xFF00BFA5)],
+                      ),
+                      border: Border.all(color: Colors.amberAccent, width: 2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.amberAccent.withValues(alpha: 0.55),
+                          blurRadius: 16,
+                          spreadRadius: 1,
+                        ),
+                        BoxShadow(
+                          color: const Color(0xFF00BFA5).withValues(alpha: 0.4),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: ElevatedButton(
+                      onPressed: () {
+                        SoundFX.unlock();
+                        if (!slotIsBot.take(selectedCount).contains(false)) {
+                          SoundFX.alert();
+                          return;
+                        }
+                        final finalNames = List.generate(selectedCount, (i) {
+                          final raw = controllers[i].text.trim();
+                          if (slotIsBot[i]) {
+                            return tr('Бот', 'Bot');
+                          }
+                          if (raw.isEmpty) {
+                            return i == 0 ? 'OOA' : tr('Игрок ${i + 1}', 'Player ${i + 1}');
+                          }
+                          return raw;
+                        });
+                        final finalBots = slotIsBot.take(selectedCount).toList();
+                        Navigator.pop(ctx);
+                        _startNewGame(
+                          count: selectedCount,
+                          names: finalNames,
+                          bots: finalBots,
+                          chosen: selectedDiff,
+                        );
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        shadowColor: Colors.transparent,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: Text(
+                        tr('НАЧАТЬ ИГРУ', 'START GAME'),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.3,
+                          color: Colors.white,
+                          shadows: [
+                            Shadow(
+                              color: Colors.black54,
+                              blurRadius: 4,
+                              offset: Offset(0, 1),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
-      BoxShadow(
-        color: const Color(0xFF00BFA5).withValues(alpha: 0.4),
-        blurRadius: 10,
-        offset: const Offset(0, 4),
-      ),
-    ],
-  ),
-  child: 
-ElevatedButton(
-onPressed: () {
-SoundFX.unlock();
-if (!slotIsBot.take(selectedCount).contains(false)) {
-SoundFX.alert();
-return;
+    );
+  }
+
+void _initBoard() {
+  board = createInitialBoard();
 }
-final finalNames = List.generate(selectedCount, (i) {
-  final raw = controllers[i].text.trim();
-  if (slotIsBot[i]) {
-    return tr('Бот', 'Bot');
-  }
-  if (raw.isEmpty) {
-    return i == 0 ? 'OOA' : tr('Игрок ${i + 1}', 'Player ${i + 1}');
-  }
-  return raw;
-});
-final finalBots = slotIsBot.take(selectedCount).toList();
-Navigator.pop(ctx);
-_startNewGame(
-count: selectedCount,
-names: finalNames,
-bots: finalBots,
-chosen: selectedDiff,
-);
-},
-style: ElevatedButton.styleFrom(
-backgroundColor: Colors.teal.shade600,
-foregroundColor: Colors.white,
-),
-child: Text(tr('НАЧАТЬ ИГРУ', 'START GAME')),
-),
-        )],
-),
-),
-);
-}
-  void _initBoard() {
-    board = createInitialBoard();
-  }
 bool _hasMonopoly(int playerIdx, String groupId) {
 if (groupId.isEmpty) return false;
 final groupTiles = board.where((t) => t.groupId == groupId).toList();
@@ -2724,9 +3148,9 @@ actions: [
 ElevatedButton(
 onPressed: () {
 Navigator.pop(ctx);
-_confirmNewGameDialog(isInitial: true);
+_showGameModeDialog();
 },
-      child: Text(tr('Новая партия', 'New Game')),
+      child: Text(tr('Новая игра', 'New Game')),
 )
 ],
 ),
@@ -3164,7 +3588,7 @@ int _countProperties(int playerIdx) {
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
-                    onPressed: !isAnimating ? () => _confirmNewGameDialog() : null,
+                    onPressed: !isAnimating ? () => _showGameModeDialog() : null,
                     tooltip: tr('Новая игра / Игроки', 'New Game / Players'),
                     icon: const Icon(Icons.refresh_rounded, color: Colors.white70, size: 22),
                   ),
