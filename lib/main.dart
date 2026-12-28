@@ -1,4 +1,4 @@
-/* 27 дек 22:46 */
+/* 28 дек 14:14 */
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/services.dart';
@@ -41,25 +41,43 @@ class MonopolyApp extends StatelessWidget {
             ),
           ),
         ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            textStyle: const TextStyle(
+              fontWeight: FontWeight.w900,
+              letterSpacing: 1.1,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            textStyle: const TextStyle(
+              fontWeight: FontWeight.w900,
+              letterSpacing: 1.0,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        ),
       ),
       home: const MonopolyGameScreen(),
     );
   }
 }
-
 class MonopolyGameScreen extends StatefulWidget {
   const MonopolyGameScreen({super.key});
-
   @override
   State<MonopolyGameScreen> createState() => _MonopolyGameScreenState();
 }
-
 class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   final Random _rng = Random();
   final GlobalKey _boardKey = GlobalKey();
   final List<GlobalKey> _playerBadgeKeys = List.generate(4, (_) => GlobalKey());
   late List<BoardTile> board;
-
     static const List<Color> playerColors = [
     Color.fromARGB(255, 56, 151, 255),  // 1: Ярко-синий
     Color.fromARGB(255, 255, 213, 0),   // 2: Чистый жёлтый
@@ -127,7 +145,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
     }
     final rawName = (idx < playerNames.length ? playerNames[idx] : _playerName(idx)).trim();
     if (rawName.isEmpty) return tr('И${idx + 1}', 'P${idx + 1}');
-    return rawName.length >= 2 ? rawName.substring(0, 2) : rawName;
+    return rawName.length >= 3 ? rawName.substring(0, 3) : rawName;
   }
 
   Future<void> _saveGame() async {
@@ -199,6 +217,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
         netWorthHistory = List.generate(4, (_) => <int>[]);
         _recordNetWorthSnapshot();
       });
+      _highlightTurnToken(currentPlayer);
       if (isBot[currentPlayer] && !isBankrupt[currentPlayer]) {
         Future.delayed(const Duration(milliseconds: 900), _takeTurn);
       }
@@ -234,28 +253,26 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
       final String diffText = chosen == BotDifficulty.easy
         ? tr('Простой', 'Easy')
         : tr('Сложный', 'Hard');
-
       final String themeText = switch (currentBoardTheme) {
         BoardTheme.football => tr('Футбол', 'Football'),
         BoardTheme.cars => tr('Автомобили', 'Cars'),
         BoardTheme.food => tr('Продукты', 'Food'),
       };
-
       logs = [
         tr(
           'Новая игра (игроков - $count, уровень игры - $diffText, Тема игры - $themeText). Ходит ${names[0]}.',
           'New game (players - $count, bot difficulty - $diffText, Theme: $themeText). ${names[0]}\'s turn.',
         ),
       ];
-
        _initBoard();
       netWorthHistory = List.generate(4, (_) => <int>[]);
       _recordNetWorthSnapshot();
     });
     await _saveGame();
-    if (isBot[0]) {
-      Future.delayed(const Duration(milliseconds: 800), _takeTurn);
-    }
+      _highlightTurnToken(0);
+      if (isBot[0]) {
+        Future.delayed(const Duration(milliseconds: 950), _takeTurn);
+      }
   }
 
   void _confirmNewGameDialog({bool isInitial = false}) {
@@ -304,7 +321,6 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
         }
       }
     }
-
     setState(() => isGameStarted = false);
     showDialog(
       context: context,
@@ -677,6 +693,29 @@ tr('Отмена', 'Cancel'),
 style: const TextStyle(color: Colors.white70),
 ),
 ),
+Container(
+  width: double.infinity,
+  height: 50,
+  decoration: BoxDecoration(
+    borderRadius: BorderRadius.circular(14),
+    gradient: const LinearGradient(
+      colors: [Color(0xFF00897B), Color(0xFF00BFA5)],
+    ),
+    border: Border.all(color: Colors.amberAccent, width: 2),
+    boxShadow: [
+      BoxShadow(
+        color: Colors.amberAccent.withValues(alpha: 0.55),
+        blurRadius: 16,
+        spreadRadius: 1,
+      ),
+      BoxShadow(
+        color: const Color(0xFF00BFA5).withValues(alpha: 0.4),
+        blurRadius: 10,
+        offset: const Offset(0, 4),
+      ),
+    ],
+  ),
+  child: 
 ElevatedButton(
 onPressed: () {
 SoundFX.unlock();
@@ -707,9 +746,9 @@ style: ElevatedButton.styleFrom(
 backgroundColor: Colors.teal.shade600,
 foregroundColor: Colors.white,
 ),
-child: Text(tr('Начать игру', 'Start Game')),
+child: Text(tr('НАЧАТЬ ИГРУ', 'START GAME')),
 ),
-],
+        )],
 ),
 ),
 );
@@ -717,7 +756,6 @@ child: Text(tr('Начать игру', 'Start Game')),
   void _initBoard() {
     board = createInitialBoard();
   }
-
 bool _hasMonopoly(int playerIdx, String groupId) {
 if (groupId.isEmpty) return false;
 final groupTiles = board.where((t) => t.groupId == groupId).toList();
@@ -920,6 +958,9 @@ Future _takeTurn() async {
         return;
       } else {
         await SoundFX.alert();
+        if (money[p] < 50) {
+          _autoLiquidateForDebt(p, 50);
+        }
         setState(() {
           money[p] -= 50;
           freeParkingPot += 50;
@@ -998,12 +1039,7 @@ await _animateCrestToPlayer(p, tile);
         '${_playerName(p)} покупает «${tile.name}» за ${tile.price}.',
         '${_playerName(p)} buys "${tile.name}" for ${tile.price}.',
       ));
-if (_hasMonopoly(p, tile.groupId)) {
-        _addLog(tr(
-          'Монополия! ${_playerName(p)} собирает всю цветовую группу!',
-          'Monopoly! ${_playerName(p)} completes the entire color group!',
-        ));
-}
+_celebrateMonopolyIfCompleted(p, tile);
 bought = true;
 }} else if (isBot[p] &&
     (difficulty == BotDifficulty.easy
@@ -1019,9 +1055,9 @@ bought = true;
     '${_playerName(p)} купил «${tile.name}» за ${tile.price}.',
     '${_playerName(p)} bought "${tile.name}" for ${tile.price}.',
   ));
-  bought = true;
+  _celebrateMonopolyIfCompleted(p, tile);
+   bought = true;
 }
-
 int startBid = (tile.price * 0.5).round();
 int botReserve = difficulty == BotDifficulty.easy ? 180 : 120;
 bool anyoneCanBid = false;
@@ -1078,7 +1114,6 @@ freeParkingPot += tile.price;
       '${_playerName(p)} платит налог ${tile.price} (фонд Парковки: $freeParkingPot).',
       '${_playerName(p)} pays ${tile.price} tax (Parking pot: $freeParkingPot).',
     ));
-
 } else if (tile.type == TileType.parking) {
 if (freeParkingPot > 0) {
 await SoundFX.action();
@@ -1091,13 +1126,11 @@ freeParkingPot = 0;
         'Джекпот! ${_playerName(p)} забирает призовой фонд Парковки: +$won!',
         'Jackpot! ${_playerName(p)} wins the Parking pot: +$won!',
       ));
-
 } else {
       _addLog(tr(
         '${_playerName(p)} отдыхает на Парковке (фонд пока пуст).',
         '${_playerName(p)} rests at Parking (pot is currently empty).',
       ));
-
 }
 } else if (tile.type == TileType.chance) {
   final bool alreadyHandled = await _triggerChanceCard(p);
@@ -1112,6 +1145,15 @@ freeParkingPot = 0;
   _addLog(tr(
     '${_playerName(p)} отправляется в тюрьму!',
     '${_playerName(p)} goes to jail!',
+  ));
+} else if (tile.type == TileType.start) {
+  await SoundFX.coinBonus();
+  setState(() {
+    money[p] += 25;
+  });
+  _addLog(tr(
+    'Точная остановка на поле «СТАРТ»: ${_playerName(p)} получает дополнительный бонус +25',
+    'Exact landing on "GO": ${_playerName(p)} gets an extra +25 bonus',
   ));
 }
 if (isBot[p]) {
@@ -1158,6 +1200,49 @@ _endTurn();
       ),
     );
     Overlay.of(context).insert(entry);
+  }
+  void _celebrateMonopolyIfCompleted(int playerIdx, BoardTile tile) {
+    if (!tile.canBuildHouses || !_hasMonopoly(playerIdx, tile.groupId)) return;
+
+    _launchFireworks();
+    SoundFX.fireworks();
+
+    final String msg = tr(
+      'МОНОПОЛИЯ! ${_playerName(playerIdx)} собрал все поля группы и теперь может строить филиалы!',
+      'MONOPOLY! ${_playerName(playerIdx)} completed the color group and can now build branches!',
+    );
+    _addLog(msg);
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 4),
+          backgroundColor: Colors.teal.shade800,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(color: Colors.amberAccent, width: 2),
+          ),
+          content: Row(
+            children: [
+              const Icon(Icons.celebration_rounded, color: Colors.amberAccent, size: 28),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  msg,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
   }
 
 Future<bool> _triggerChanceCard(int p) async {
@@ -1797,7 +1882,8 @@ _addLog(tr(
   Navigator.pop(ctx);
   if (highestBidder != null) {
     await _animateCrestToPlayer(highestBidder!, tile);
-  }
+    _celebrateMonopolyIfCompleted(highestBidder!, tile);
+}
 },
 style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade600, foregroundColor: Colors.white),
 child: Text(tr('Завершить аукцион', 'Finish Auction')),
@@ -1820,6 +1906,47 @@ child: Text(highestBidder == null ? '${tr('Ставка', 'Bid')} $currentBid' :
 ),
 );
 }
+  void _autoLiquidateForDebt(int playerIdx, int targetBalance) {
+    while (money[playerIdx] < targetBalance) {
+      final withHouses = board
+          .where((t) => t.owner == playerIdx && _canSellHouseEvenly(playerIdx, t))
+          .toList();
+      if (withHouses.isNotEmpty) {
+        final t = withHouses.first;
+        final int refund = t.houseCost ~/ 2;
+        setState(() {
+          t.houses--;
+          money[playerIdx] += refund;
+        });
+        _addLog(tr(
+          '${_playerName(playerIdx)} продал филиал на «${t.name}» (+$refund) для оплаты обязательного штрафа.',
+          '${_playerName(playerIdx)} sold a branch on "${t.name}" (+$refund) to pay the mandatory fine.',
+        ));
+        continue;
+      }
+      final unmortgaged = board
+          .where((t) =>
+              t.owner == playerIdx &&
+              !t.isMortgaged &&
+              !board.any((g) => g.groupId == t.groupId && g.houses > 0))
+          .toList();
+      if (unmortgaged.isNotEmpty) {
+        final t = unmortgaged.first;
+        final int mortgageVal = t.price ~/ 2;
+        setState(() {
+          t.isMortgaged = true;
+          money[playerIdx] += mortgageVal;
+        });
+        _addLog(tr(
+          '${_playerName(playerIdx)} заложил «${t.name}» (+$mortgageVal) для оплаты обязательного штрафа.',
+          '${_playerName(playerIdx)} mortgaged "${t.name}" (+$mortgageVal) to pay the mandatory fine.',
+        ));
+        continue;
+      }
+
+      break;
+    }
+  }
 void _botManageProperties(int botIdx) {
 while (money[botIdx] < 0) {
 final withHouses = board.where((t) => t.owner == botIdx && _canSellHouseEvenly(botIdx, t)).toList();
@@ -1894,9 +2021,21 @@ void _endTurn() {
     }
   _saveGame();
   });
+  _highlightTurnToken(currentPlayer);
   if (isBot[currentPlayer] && !isBankrupt[currentPlayer]) {
-    Future.delayed(const Duration(milliseconds: 700), _takeTurn);
+    Future.delayed(const Duration(milliseconds: 950), _takeTurn);
   }
+}
+Future<void> _highlightTurnToken(int playerIdx) async {
+  if (!mounted || !isGameStarted || isBankrupt[playerIdx]) return;
+  setState(() => preparingPlayerIndex = playerIdx);
+  await Future.delayed(const Duration(milliseconds: 460));
+  if (!mounted) return;
+  setState(() {
+    if (preparingPlayerIndex == playerIdx) {
+      preparingPlayerIndex = null;
+    }
+  });
 }
 Future _askBuyDialog(int p, BoardTile tile) async {
     final bool isHard = difficulty == BotDifficulty.hard;
@@ -2019,12 +2158,59 @@ void _showTileInfo(BoardTile tile) {
           ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: Text(tr('Закрыть', 'Close')),
-        ),
-      ],
+        actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+        actions: [
+          Container(
+            width: double.infinity,
+            height: 46,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              gradient: const LinearGradient(
+                colors: [Color(0xFF00897B), Color(0xFF00BFA5)],
+              ),
+              border: Border.all(color: Colors.amberAccent, width: 2),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.amberAccent.withValues(alpha: 0.55),
+                  blurRadius: 14,
+                  spreadRadius: 1,
+                ),
+                BoxShadow(
+                  color: const Color(0xFF00BFA5).withValues(alpha: 0.4),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                shadowColor: Colors.transparent,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(
+                tr('ЗАКРЫТЬ', 'CLOSE'),
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.4,
+                  color: Colors.white,
+                  shadows: [
+                    Shadow(
+                      color: Colors.black54,
+                      blurRadius: 4,
+                      offset: Offset(0, 1),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
     ),
   );
 }
@@ -2041,7 +2227,7 @@ List partnerAvailable = board.where((t) => t.owner == partner && t.houses == 0).
 BoardTile? selectedMyTile = myAvailable.isNotEmpty ? myAvailable.first : null;
 BoardTile? selectedPartnerTile = partnerAvailable.isNotEmpty ? partnerAvailable.first : null;
 int cashOffer = 0;
-String statusMessage = tr('Выберите улицы для обмена и размер доплаты.', 'Select properties to trade and cash offer.');
+String statusMessage = tr('Выберите поля для обмена и размер доплаты.', 'Select properties to trade and cash offer.');
 showDialog(
 context: context,
 builder: (ctx) => StatefulBuilder(
@@ -2099,7 +2285,7 @@ selectedPartnerTile = partnerAvailable.isNotEmpty ? partnerAvailable.first : nul
 ),
 const SizedBox(height: 12),
 ],
-Text('${tr('Вы отдаёте улицу', 'You offer property')} (${_playerName(initiator)}):', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+Text('${tr('Вы отдаёте поле', 'You offer property')} (${_playerName(initiator)}):', style: const TextStyle(color: Colors.white70, fontSize: 13)),
 const SizedBox(height: 6),
 DropdownButtonFormField<BoardTile?>(
 initialValue: selectedMyTile,
@@ -2112,7 +2298,7 @@ border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
 ),
 items: [
-DropdownMenuItem<BoardTile?>(value: null, child: Text(tr('— Без улицы (только деньги) —', '— No property (cash only) —'))),
+DropdownMenuItem<BoardTile?>(value: null, child: Text(tr('— Без поля (только деньги) —', '— No property (cash only) —'))),
 ...myAvailable.map(
 (t) => DropdownMenuItem<BoardTile?>(
 value: t,
@@ -2139,7 +2325,7 @@ border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
 ),
 items: [
-DropdownMenuItem<BoardTile?>(value: null, child: Text(tr('— Без улицы (продать свою за деньги) —', '— No property (sell yours for cash) —'))),
+DropdownMenuItem<BoardTile?>(value: null, child: Text(tr('— Без поля (продать своё за деньги) —', '— No property (sell yours for cash) —'))),
 ...partnerAvailable.map(
 (t) => DropdownMenuItem<BoardTile?>(
 value: t,
@@ -2214,6 +2400,12 @@ money[partner] += cashOffer;
 _addLog(
 '${tr('Сделка', 'Trade')} (${_playerName(initiator)} ↔ ${_playerName(partner)}): ${selectedMyTile?.name ?? tr("деньги", "cash")} ↔ ${selectedPartnerTile?.name ?? tr("деньги", "cash")}${cashOffer != 0 ? " (${tr("доплата", "cash")}: $cashOffer)" : ""}',
 );
+              if (selectedPartnerTile != null) {
+                _celebrateMonopolyIfCompleted(initiator, selectedPartnerTile!);
+              }
+              if (selectedMyTile != null) {
+                _celebrateMonopolyIfCompleted(partner, selectedMyTile!);
+              }
 Navigator.pop(ctx);
 } else {
 SoundFX.alert();
@@ -2463,22 +2655,61 @@ child: Text('${tr('Продать в банк', 'Sell to bank')} (+$sellPrice)',
 },
 ),
 ),
-actions: [
-ElevatedButton(
-onPressed: () {
-Navigator.pop(ctx);
-if (currentPlayer == ownerIdx && money[ownerIdx] >= 0 && !isAnimating) {
-setState(() {});
+        actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+        actions: [
+          Container(
+            width: double.infinity,
+            height: 46,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              gradient: const LinearGradient(
+                colors: [Color(0xFF00897B), Color(0xFF00BFA5)],
+              ),
+              border: Border.all(color: Colors.amberAccent, width: 2),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.amberAccent.withValues(alpha: 0.55),
+                  blurRadius: 14,
+                  spreadRadius: 1,
+                ),
+                BoxShadow(
+                  color: const Color(0xFF00BFA5).withValues(alpha: 0.4),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                shadowColor: Colors.transparent,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(
+                tr('ГОТОВО', 'DONE'),
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.5,
+                  color: Colors.white,
+                  shadows: [
+                    Shadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 1)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  ),
+  );
 }
-},
-      child: Text(tr('Готово', 'Done')),
-),
-],
-);
-},
-),
-);
-}
+
 void _showGameOverDialog(int winnerIdx) {
 showDialog(
 context: context,
@@ -2998,41 +3229,112 @@ textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
 ),
 ],
 )
-: ElevatedButton.icon(
-onPressed: (humanTurn && !isAnimating)
-? () {
-SoundFX.step();
-_takeTurn();
-}
-: null,
-icon: Icon(
-inDebt
-? Icons.warning_amber_rounded
-: (jailedTurn ? Icons.lock_clock : Icons.casino),
-size: 22,
-),
-label: Text(
-inDebt
-? tr('ПОГАСИТЬ ДОЛГ', 'PAY DEBT')
-: (jailedTurn
-? tr('ПРОПУСТИТЬ ХОД', 'SKIP TURN')
-: (humanTurn
-? '${tr('БРОСИТЬ', 'ROLL')} (${_playerName(currentPlayer)})'
-: '${tr('ХОД:', 'TURN:')} ${_playerName(currentPlayer)}')),
-textAlign: TextAlign.center,
-),
-style: ElevatedButton.styleFrom(
-backgroundColor: inDebt
-? Colors.orange.shade800
-: (jailedTurn ? Colors.red.shade700 : Colors.teal.shade600),
-foregroundColor: Colors.white,
-disabledBackgroundColor: Colors.blueGrey.shade700,
-disabledForegroundColor: Colors.white54,
-padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-),
-),
+                      : TweenAnimationBuilder<double>(
+                        tween: Tween<double>(
+                          begin: 0.0,
+                          end: (humanTurn && !isAnimating) ? 1.0 : 0.0,
+                        ),
+                        duration: const Duration(milliseconds: 350),
+                        builder: (context, activeVal, _) {
+                          final bool isFireActive = humanTurn && !isAnimating;
+                          final List<Color> fireColors = inDebt
+                              ? const [Color(0xFFBF360C), Color(0xFFEF6C00), Color(0xFFFFB300)]
+                              : (jailedTurn
+                                  ? const [Color(0xFF880E4F), Color(0xFFC62828), Color(0xFFFF7043)]
+                                  : const [Color(0xFFB71C1C), Color(0xFFE65100), Color(0xFFFFA000)]);
+
+                          return Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              gradient: isFireActive
+                                  ? LinearGradient(
+                                      begin: Alignment.bottomLeft,
+                                      end: Alignment.topRight,
+                                      colors: fireColors,
+                                    )
+                                  : LinearGradient(
+                                      colors: [
+                                        Colors.blueGrey.shade800,
+                                        Colors.blueGrey.shade700,
+                                      ],
+                                    ),
+                              border: Border.all(
+                                color: isFireActive
+                                    ? Colors.amberAccent
+                                    : Colors.blueGrey.shade600,
+                                width: isFireActive ? 2.0 : 1.0,
+                              ),
+                              boxShadow: isFireActive
+                                  ? [
+                                      BoxShadow(
+                                        color: const Color(0xFFFF3D00)
+                                            .withValues(alpha: 0.78 * activeVal),
+                                        blurRadius: 18,
+                                        spreadRadius: 1.5,
+                                      ),
+                                      BoxShadow(
+                                        color: Colors.amberAccent
+                                            .withValues(alpha: 0.65 * activeVal),
+                                        blurRadius: 8,
+                                        offset: const Offset(0, -1),
+                                      ),
+                                    ]
+                                  : null,
+                            ),
+                            child: ElevatedButton.icon(
+                              onPressed: isFireActive
+                                  ? () {
+                                      SoundFX.step();
+                                      _takeTurn();
+                                    }
+                                  : null,
+                              icon: Icon(
+                                inDebt
+                                    ? Icons.warning_amber_rounded
+                                    : (jailedTurn
+                                        ? Icons.lock_clock
+                                        : Icons.local_fire_department_rounded),
+                                size: 22,
+                                color: isFireActive ? Colors.amberAccent : Colors.white54,
+                              ),
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  '${inDebt ? tr('ПОГАСИТЬ ДОЛГ', 'PAY DEBT')
+                                    : (jailedTurn ? tr('ПРОПУСТИТЬ ХОД', 'SKIP TURN')
+                                    : (humanTurn ? '${tr('БРОСИТЬ', 'ROLL')}  •  ${_playerName(currentPlayer)}'
+                                    : '${tr('ХОД:', 'TURN:')} ${_playerName(currentPlayer)}'))}  •  ${tr('РАУНД', 'ROUND')} ${netWorthHistory[0].length}',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 1.0,
+                                    shadows: [
+                                      Shadow(
+                                        color: Colors.black87,
+                                        blurRadius: 4,
+                                        offset: Offset(0, 1),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.transparent,
+                                disabledBackgroundColor: Colors.transparent,
+                                shadowColor: Colors.transparent,
+                                foregroundColor: Colors.white,
+                                disabledForegroundColor: Colors.white54,
+                                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+
 ),
 ],
 ),
@@ -3127,7 +3429,6 @@ color: _logColorFor(logs[i], i == 0),
 }
   void _showStatsDialog() {
     SoundFX.step();
-
     final List<Map<String, dynamic>> stats = List.generate(playerCount, (i) {
       final ownedTiles = board.where((t) => t.owner == i).toList();
       int assetsValue = 0;
@@ -3135,7 +3436,6 @@ color: _logColorFor(logs[i], i == 0),
       int housesCount = 0;
       int hotelsCount = 0;
       int buildableCount = 0;
-
       for (final t in ownedTiles) {
         if (t.canBuildHouses) buildableCount++;
         assetsValue += t.isMortgaged ? (t.price ~/ 2) : t.price;
@@ -3150,9 +3450,7 @@ color: _logColorFor(logs[i], i == 0),
           totalRentPotential += _calculateRent(t);
         }
       }
-
       final int netWorth = money[i] + assetsValue;
-
       return {
         'index': i,
         'name': _playerName(i),
@@ -3169,7 +3467,6 @@ color: _logColorFor(logs[i], i == 0),
         'rentSum': totalRentPotential,
       };
     });
-
     // Сортируем участников по общему результату (капиталу) от большего к меньшему
     stats.sort((a, b) {
       if (a['bankrupt'] != b['bankrupt']) {
@@ -3179,10 +3476,10 @@ color: _logColorFor(logs[i], i == 0),
       if (cmpNet != 0) return cmpNet;
       return (b['cash'] as int).compareTo(a['cash'] as int);
     });
-
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
         backgroundColor: Colors.blueGrey.shade900,
         title: Row(
           children: [
@@ -3196,6 +3493,7 @@ color: _logColorFor(logs[i], i == 0),
         ),
         content: SizedBox(
           width: 480,
+ child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -3331,114 +3629,139 @@ color: _logColorFor(logs[i], i == 0),
             ],
           ),
         ),
-          actions: [
-          SizedBox(
+      ),
+      actions: [
+          Container(
             width: double.infinity,
+            height: 46,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              gradient: const LinearGradient(
+                colors: [Color(0xFF00897B), Color(0xFF00BFA5)],
+              ),
+              border: Border.all(color: Colors.amberAccent, width: 2),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.amberAccent.withValues(alpha: 0.55),
+                  blurRadius: 14,
+                  spreadRadius: 1,
+                ),
+                BoxShadow(
+                  color: const Color(0xFF00BFA5).withValues(alpha: 0.4),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
             child: ElevatedButton(
               autofocus: true,
-              onPressed: () => Navigator.pop(ctx),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.teal.shade600,
+                backgroundColor: Colors.transparent,
+                shadowColor: Colors.transparent,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 12),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
+              onPressed: () => Navigator.pop(ctx),
               child: Text(
                 tr('ЗАКРЫТЬ', 'CLOSE'),
                 style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                  letterSpacing: 1.0,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.5,
+                  color: Colors.white,
+                  shadows: [
+                    Shadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 1)),
+                  ],
                 ),
               ),
             ),
           ),
-        ],
-      ),
+      ]),
     );
   }
 
-Widget _playerBadge(
-String title,
-int balance,
-int propsCount,
-Color color,
-bool active, {
-bool isBot = false,
-bool bankrupt = false,
-bool jailed = false,
-}) {
-return Opacity(
-opacity: bankrupt ? 0.45 : 1.0,
-child: Container(
-padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-decoration: BoxDecoration(
-color: active ? color.withValues(alpha: 0.25) : Colors.blueGrey.shade800,
-borderRadius: BorderRadius.circular(8),
-border: Border.all(
-color: active ? color : Colors.blueGrey.shade700,
-width: 1.5,
-),
-),
-child: Column(
-mainAxisSize: MainAxisSize.min,
-children: [
-Row(
-mainAxisAlignment: MainAxisAlignment.center,
-children: [
-Icon(
-isBot ? Icons.smart_toy_outlined : Icons.person,
-size: 11,
-color: color,
-),
-const SizedBox(width: 3),
-Flexible(
-child: Text(
-title,
-maxLines: 1,
-overflow: TextOverflow.ellipsis,
-style: TextStyle(
-fontWeight: FontWeight.bold,
-fontSize: 10.5,
-color: color,
-height: 1.1,
-),
-),
-),
-],
-),
-const SizedBox(height: 1),
-FittedBox(
-fit: BoxFit.scaleDown,
-child: Text(
-bankrupt ? tr('БАНКРОТ', 'BANKRUPT') : '$balance',
-maxLines: 1,
-style: TextStyle(
-fontSize: bankrupt ? 11 : 13.5,
-fontWeight: FontWeight.w900,
-color: bankrupt ? Colors.redAccent : Colors.white,
-height: 1.1,
-),
-),
-),
-Text(
-jailed && !bankrupt
-? tr('🔒 В ТЮРЬМЕ', '🔒 IN JAIL')
-: '${tr('Поля', 'Props')}: $propsCount',
-style: TextStyle(
-fontSize: 9.5,
-height: 1.1,
-fontWeight: jailed && !bankrupt ? FontWeight.bold : FontWeight.normal,
-color: jailed && !bankrupt ? Colors.redAccent : Colors.white60,
-),
-),
-],
-),
-),
-);
-}
+  Widget _playerBadge(
+    String title,
+    int balance,
+    int propsCount,
+    Color color,
+    bool active, {
+    bool isBot = false,
+    bool bankrupt = false,
+    bool jailed = false,
+  }) {
+    return Opacity(
+      opacity: bankrupt ? 0.45 : 1.0,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+        decoration: BoxDecoration(
+          color: active ? color.withValues(alpha: 0.25) : Colors.blueGrey.shade800,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: active ? color : Colors.blueGrey.shade700,
+            width: active ? 2.0 : 1.5,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  isBot ? Icons.smart_toy_outlined : Icons.person,
+                  size: 16,
+                  color: color,
+                ),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: color,
+                      height: 1.15,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 5),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                bankrupt ? tr('БАНКРОТ', 'BANKRUPT') : '$balance',
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: bankrupt ? 14 : 18.5,
+                  fontWeight: FontWeight.w900,
+                  color: bankrupt ? Colors.redAccent : Colors.white,
+                  height: 1.15,
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              jailed && !bankrupt
+                  ? tr('🔒 В ТЮРЬМЕ', '🔒 IN JAIL')
+                  : '${tr('Поля', 'Props')}: $propsCount',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.15,
+                fontWeight: jailed && !bankrupt ? FontWeight.bold : FontWeight.w600,
+                color: jailed && !bankrupt ? Colors.redAccent : Colors.white70,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 class _FlyingCrestWidget extends StatefulWidget {
 final String imagePath;

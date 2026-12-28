@@ -241,6 +241,7 @@ class _AnimatedStartIconState extends State<AnimatedStartIcon>
 
         return Container(
           width: double.infinity,
+          height: double.infinity,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(5),
             gradient: const LinearGradient(
@@ -252,7 +253,7 @@ class _AnimatedStartIconState extends State<AnimatedStartIcon>
                 Color(0xFF1B5E20),
               ],
             ),
-            border: Border.all(color: Colors.amberAccent, width: 1.4),
+            border: Border.all(color: Colors.amberAccent, width: 1.5),
             boxShadow: [
               BoxShadow(
                 color: Colors.green.withValues(alpha: 0.45),
@@ -262,9 +263,9 @@ class _AnimatedStartIconState extends State<AnimatedStartIcon>
             ],
           ),
           child: FittedBox(
-            fit: BoxFit.scaleDown,
+            fit: BoxFit.contain,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -272,16 +273,18 @@ class _AnimatedStartIconState extends State<AnimatedStartIcon>
                   Text(
                     tr('СТАРТ', 'GO'),
                     style: const TextStyle(
-                      fontSize: 9.5,
+                      fontSize: 15,
                       fontWeight: FontWeight.w900,
                       color: Colors.white,
-                      letterSpacing: 0.5,
+                      letterSpacing: 0.8,
                       height: 1.0,
-                      shadows: [Shadow(color: Colors.black54, offset: Offset(1, 1), blurRadius: 2)],
+                      shadows: [
+                        Shadow(color: Colors.black54, offset: Offset(1, 1), blurRadius: 2),
+                      ],
                     ),
                   ),
                   Transform.translate(
-                    offset: Offset(-shiftX - 10, 0),
+                    offset: Offset(-shiftX - 11, 0),
                     child: RotatedBox(
                       quarterTurns: 2,
                       child: Row(
@@ -290,22 +293,22 @@ class _AnimatedStartIconState extends State<AnimatedStartIcon>
                           const Icon(
                             Icons.double_arrow_rounded,
                             color: Colors.amberAccent,
-                            size: 20,
+                            size: 26,
                           ),
                           Transform.translate(
-                            offset: const Offset(-10, 0),
+                            offset: const Offset(-11, 0),
                             child: const Icon(
                               Icons.double_arrow_rounded,
                               color: Colors.amberAccent,
-                              size: 20,
+                              size: 26,
                             ),
                           ),
                           Transform.translate(
-                            offset: const Offset(-20, 0),
+                            offset: const Offset(-22, 0),
                             child: const Icon(
                               Icons.double_arrow_rounded,
                               color: Colors.amberAccent,
-                              size: 20,
+                              size: 26,
                             ),
                           ),
                         ],
@@ -315,10 +318,13 @@ class _AnimatedStartIconState extends State<AnimatedStartIcon>
                   const Text(
                     '+200',
                     style: TextStyle(
-                      fontSize: 8.5,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900,
                       color: Colors.amberAccent,
                       height: 1.0,
+                      shadows: [
+                        Shadow(color: Colors.black54, offset: Offset(1, 1), blurRadius: 2),
+                      ],
                     ),
                   ),
                 ],
@@ -353,85 +359,91 @@ class _AnimatedParkingIconState extends State<AnimatedParkingIcon>
 
   @override
   void dispose() {
-_controller.dispose();
-super.dispose();
-}
-@override
-Widget build(BuildContext context) {
-return AnimatedBuilder(
-animation: _controller,
-builder: (context, child) {
-final double t = Curves.easeInOut.transform(_controller.value);
-final double scale = 0.96 + (t * 0.08);
-return Container(
-width: double.infinity,
-decoration: BoxDecoration(
-borderRadius: BorderRadius.circular(5),
-gradient: const LinearGradient(
-begin: Alignment.topLeft,
-end: Alignment.bottomRight,
-colors: [
-Color(0xFF42A5F5),
-Color(0xFF1565C0),
-Color(0xFF0D47A1),
-],
-),
-border: Border.all(color: Colors.white.withValues(alpha: 0.85), width: 1.4),
-boxShadow: [
-BoxShadow(
-color: Colors.blue.withValues(alpha: 0.45),
-blurRadius: 6,
-offset: const Offset(0, 2),
-),
-],
-),
-child: FittedBox(
-fit: BoxFit.scaleDown,
-child: Padding(
-padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-child: Column(
-mainAxisSize: MainAxisSize.min,
-mainAxisAlignment: MainAxisAlignment.center,
-children: [
-Transform.scale(
-scale: scale,
-child: Container(
-padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
-decoration: BoxDecoration(
-color: Colors.white,
-borderRadius: BorderRadius.circular(4),
-boxShadow: const [
-BoxShadow(color: Colors.black38, offset: Offset(1, 2), blurRadius: 2),
-],
-),
-child: const Text(
-'P',
-style: TextStyle(
-fontSize: 16,
-fontWeight: FontWeight.w900,
-color: Color(0xFF1565C0),
-height: 1.1,
-),
-),
-),
-),
-const SizedBox(height: 2),
-Text(
-tr('ПАРКОВКА', 'Parking'),
-style: const TextStyle(
-fontSize: 7.5,
-fontWeight: FontWeight.w800,
-color: Colors.white,
-),
-),
-],
-),
-),
-),
-);
-},
-);
-}
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final double t = Curves.easeInOut.transform(_controller.value);
+        final double scale = 0.96 + (t * 0.08);
+        return Container(
+          width: double.infinity,
+          height: double.infinity,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(5),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xFF42A5F5),
+                Color(0xFF1565C0),
+                Color(0xFF0D47A1),
+              ],
+            ),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.85), width: 1.5),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.blue.withValues(alpha: 0.45),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: FittedBox(
+            fit: BoxFit.contain,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Transform.scale(
+                    scale: scale,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(5),
+                        boxShadow: const [
+                          BoxShadow(color: Colors.black38, offset: Offset(1, 2), blurRadius: 2),
+                        ],
+                      ),
+                      child: const Text(
+                        'P',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFF1565C0),
+                          height: 1.05,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    tr('ПАРКОВКА', 'PARKING'),
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                      letterSpacing: 0.4,
+                      shadows: [
+                        Shadow(color: Colors.black54, offset: Offset(1, 1), blurRadius: 2),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 class AnimatedTaxIcon extends StatefulWidget {
 final String title;

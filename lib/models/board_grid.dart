@@ -48,17 +48,19 @@ class BoardGridWidget extends StatelessWidget {
     if (houses == 0) return const SizedBox.shrink();
     if (houses == 5) {
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
         decoration: BoxDecoration(
-          color: Colors.amberAccent,
+          color: Colors.red.shade700,
           borderRadius: BorderRadius.circular(3),
+          border: Border.all(color: Colors.white, width: 0.7),
         ),
-        child: Text(
-          tr('ОТЕЛЬ', 'HOTEL'),
-          style: const TextStyle(
-            fontSize: 7,
+        child: const Text(
+          '-✪-',
+          style: TextStyle(
+            fontSize: 8.5,
             fontWeight: FontWeight.w900,
-            color: Colors.black,
+            color: Colors.amberAccent,
+            height: 1.0,
           ),
         ),
       );
@@ -68,12 +70,12 @@ class BoardGridWidget extends StatelessWidget {
       children: List.generate(
         houses,
         (index) => Container(
-          width: 7,
-          height: 7,
-          margin: const EdgeInsets.symmetric(horizontal: 1),
+          width: 6.5,
+          height: 6.5,
+          margin: const EdgeInsets.symmetric(horizontal: 0.4),
           decoration: BoxDecoration(
             color: Colors.lightGreenAccent,
-            border: Border.all(color: Colors.black87, width: 0.8),
+            border: Border.all(color: Colors.black87, width: 0.7),
             borderRadius: BorderRadius.circular(1.5),
           ),
         ),
@@ -95,8 +97,8 @@ class BoardGridWidget extends StatelessWidget {
       for (final idx in present)
         if (idx != topPlayer) idx,
     ];
-    const double tokenSize = 24.0;
-    const double step = 14.0;
+    const double tokenSize = 32.0;
+    const double step = 18.0;
     final double totalWidth = tokenSize + (ordered.length - 1) * step;
     return Center(
       child: SizedBox(
@@ -106,17 +108,35 @@ class BoardGridWidget extends StatelessWidget {
           clipBehavior: Clip.none,
           children: [
             // Рисуем с конца к началу, чтобы k = 0 (активный игрок) был самым верхним слоем
+            // Рисуем с конца к началу, чтобы k = 0 (активный игрок) был самым верхним слоем
             for (int k = ordered.length - 1; k >= 0; k--)
               Positioned(
                 left: k * step,
                 top: 0,
-                child: PlayerTokenWidget(
-                  baseColor: colorOf(ordered[k]),
-                  size: tokenSize,
-                  isMoving: false,
-                  isActive: isGameStarted && currentPlayer == ordered[k],
-                  isPreparing: preparingPlayerIndex == ordered[k],
-                  label: tokenLabelOf(ordered[k]),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween<double>(
+                    begin: 1.0,
+                    end: preparingPlayerIndex == ordered[k] ? 2.4 : 1.0,
+                  ),
+                  duration: const Duration(milliseconds: 420),
+                  curve: Curves.easeOutBack,
+                  builder: (context, scale, child) {
+                    return Transform.translate(
+                      offset: Offset(0, -14.0 * (scale - 1.0)),
+                      child: Transform.scale(
+                        scale: scale,
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: PlayerTokenWidget(
+                    baseColor: colorOf(ordered[k]),
+                    size: tokenSize,
+                    isMoving: false,
+                    isActive: isGameStarted && currentPlayer == ordered[k],
+                    isPreparing: preparingPlayerIndex == ordered[k],
+                    label: tokenLabelOf(ordered[k]),
+                  ),
                 ),
               ),
           ],
@@ -195,7 +215,7 @@ class BoardGridWidget extends StatelessWidget {
                                 Text(
                                   tile.owner == null
                                       ? '${tile.price}'
-                                      : '-:${calculateRent(tile)}',
+                                      : '-${calculateRent(tile)}',
                                   style: const TextStyle(
                                     fontSize: 9.5,
                                     fontWeight: FontWeight.w900,
@@ -238,19 +258,22 @@ class BoardGridWidget extends StatelessWidget {
                         TileType.start => const AnimatedStartIcon(),
                         TileType.parking => const AnimatedParkingIcon(),
                         TileType.tax => AnimatedTaxIcon(title: tile.name),
-                        _ => tile.imagePath != null
-                            ? ClipRect(
-                                child: Padding(
-                                  padding: EdgeInsets.zero,
-                                  child: Image.asset(
-                                    tile.imagePath!,
-                                    fit: BoxFit.fitHeight,
-                                    width: double.infinity,
-                                    height: double.infinity,
-                                  ),
-                                ),
-                              )
-                            : Text(
+                      _ => tile.imagePath != null
+                        ? ClipRect(
+                          child: Transform.scale(
+                            scale: (tile.groupId == 'railroad' ||
+                                    tile.groupId == 'utility')
+                                ? 1.38
+                                : 1.0,
+                            child: Image.asset(
+                              tile.imagePath!,
+                              fit: BoxFit.fitHeight,
+                              width: double.infinity,
+                              height: double.infinity,
+                            ),
+                          ),
+                        )
+                           : Text(
                                 tile.name,
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(
@@ -268,25 +291,29 @@ class BoardGridWidget extends StatelessWidget {
                   ),
                   if (tile.type == TileType.parking && freeParkingPot > 0)
                     Container(
-                      margin: const EdgeInsets.only(bottom: 2),
+                      margin: const EdgeInsets.only(bottom: 3),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 1,
+                        horizontal: 6,
+                        vertical: 2,
                       ),
                       decoration: BoxDecoration(
                         color: Colors.amber.shade700,
-                        borderRadius: BorderRadius.circular(4),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: Colors.white, width: 1.0),
                       ),
                       child: Text(
                         '+$freeParkingPot',
                         style: const TextStyle(
-                          fontSize: 8,
-                          fontWeight: FontWeight.bold,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w900,
                           color: Colors.white,
+                          shadows: [
+                            Shadow(color: Colors.black54, blurRadius: 2),
+                          ],
                         ),
                       ),
                     ),
-                ],
+               ],
               ),
               Positioned(
                 left: 0,

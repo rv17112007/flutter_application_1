@@ -286,15 +286,28 @@ class _PlayerTokenWidgetState extends State<PlayerTokenWidget>
           ),
         );
       },
-      child: Text(
-        widget.label,
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: widget.size * 0.45,
-          fontWeight: FontWeight.w900,
-          shadows: const [
-            Shadow(color: Colors.black87, blurRadius: 2),
-          ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            widget.label,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: widget.size * 0.36,
+              fontWeight: FontWeight.w900,
+              color: Colors.white,
+              letterSpacing: -0.3,
+              height: 1.0,
+              shadows: const [
+                Shadow(
+                  color: Colors.black87,
+                  offset: Offset(0, 1),
+                  blurRadius: 2,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
