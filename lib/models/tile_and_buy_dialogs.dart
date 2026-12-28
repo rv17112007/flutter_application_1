@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'board_tile.dart';
 import 'game_enums.dart';
 import 'sound_fx.dart';
+import 'game_widgets.dart';
 
 class TileAndBuyDialogs {
   static void showTileInfo({
@@ -23,61 +24,11 @@ class TileAndBuyDialogs {
         tile.groupId != 'railroad' &&
         tile.groupId != 'utility' &&
         hasMonopoly(tile.owner!, tile.groupId);
-
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         titlePadding: EdgeInsets.zero,
-        title: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          decoration: BoxDecoration(
-            color: tile.color,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
-          ),
-          child: Row(
-            children: [
-              if (tile.imagePath != null) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: Image.asset(
-                    tile.imagePath!,
-                    width: 34,
-                    height: 34,
-                    fit: BoxFit.cover,
-                  ),
-                ),
-                const SizedBox(width: 10),
-              ],
-              Expanded(
-                child: Text(
-                  tile.name,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                    shadows: [Shadow(color: Colors.black54, blurRadius: 3)],
-                  ),
-                ),
-              ),
-              if (tile.isMortgaged)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: Colors.redAccent,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    tr('ЗАЛОГ', 'MORTGAGED'),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
+        title: _buildTileHeader(tile, showMortgaged: true),
         content: SizedBox(
           width: 360,
           child: Column(
@@ -172,52 +123,72 @@ class TileAndBuyDialogs {
         ),
         actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
         actions: [
-          Container(
-            width: double.infinity,
-            height: 46,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              gradient: const LinearGradient(
-                colors: [Color(0xFF00897B), Color(0xFF00BFA5)],
+          GoldActionButton(
+            text: tr('ЗАКРЫТЬ', 'CLOSE'),
+            onPressed: () => Navigator.pop(ctx),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static Widget _buildTileHeader(BoardTile tile, {bool showMortgaged = false}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: tile.color,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      child: Row(
+        children: [
+          if (tile.imagePath != null) ...[
+            Container(
+              width: 66,
+              height: 66,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
               ),
-              border: Border.all(color: Colors.amberAccent, width: 2),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.amberAccent.withValues(alpha: 0.55),
-                  blurRadius: 14,
-                  spreadRadius: 1,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Transform.scale(
+                  scale: 1.5,
+                  child: Image.asset(
+                    tile.imagePath!,
+                    fit: BoxFit.contain,
+                  ),
                 ),
-                BoxShadow(
-                  color: const Color(0xFF00BFA5).withValues(alpha: 0.4),
-                  blurRadius: 8,
-                  offset: const Offset(0, 3),
-                ),
-              ],
+              ),
             ),
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.transparent,
-                shadowColor: Colors.transparent,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(
-                tr('ЗАКРЫТЬ', 'CLOSE'),
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1.4,
-                  color: Colors.white,
-                  shadows: [
-                    Shadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 1)),
-                  ],
-                ),
+            const SizedBox(width: 12),
+          ],
+          Expanded(
+            child: Text(
+              tile.name,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 19,
+                fontWeight: FontWeight.w900,
+                shadows: [Shadow(color: Colors.black54, blurRadius: 3)],
               ),
             ),
           ),
+          if (showMortgaged && tile.isMortgaged)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.redAccent,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                tr('ЗАЛОГ', 'MORTGAGED'),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -296,45 +267,12 @@ required String Function(int) playerNameOf,
 required Color Function(int) colorOf,
 }) async {
 SoundFX.step();
-final bool? res = await showDialog(
+    final bool? res = await showDialog<bool>(
 context: context,
 barrierDismissible: false,
 builder: (ctx) => AlertDialog(
 titlePadding: EdgeInsets.zero,
-title: Container(
-padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-decoration: BoxDecoration(
-color: tile.color,
-borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
-),
-child: Row(
-children: [
-if (tile.imagePath != null) ...[
-ClipRRect(
-borderRadius: BorderRadius.circular(6),
-child: Image.asset(
-tile.imagePath!,
-width: 34,
-height: 34,
-fit: BoxFit.cover,
-),
-),
-const SizedBox(width: 10),
-],
-Expanded(
-child: Text(
-tile.name,
-style: const TextStyle(
-color: Colors.white,
-fontSize: 18,
-fontWeight: FontWeight.w900,
-shadows: [Shadow(color: Colors.black54, blurRadius: 3)],
-),
-),
-),
-],
-),
-),
+title: _buildTileHeader(tile, showMortgaged: true),
 content: Column(
 mainAxisSize: MainAxisSize.min,
 crossAxisAlignment: CrossAxisAlignment.start,

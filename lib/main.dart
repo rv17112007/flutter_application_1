@@ -1,4 +1,4 @@
-/* 28 дек 16:58 */
+/* 28 дек 20:35 */
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/services.dart';
@@ -603,9 +603,10 @@ Future _takeTurn() async {
     await Future.delayed(const Duration(milliseconds: 220));
     setState(() => movingPlayerIndex = null);
     await _handleTile(p, board[positions[p]]);
-  } catch (_) {
+  } catch (e) {
     if (mounted) {
       setState(() {
+        _addLog('Ошибка хода: $e');
         isAnimating = false;
         isRollingDice = false;
         movingPlayerIndex = null;
@@ -623,7 +624,7 @@ int reserve = difficulty == BotDifficulty.easy ? 320 : 160;
 if (!isBot[p] && money[p] >= tile.price) {
 bool buy = await _askBuyDialog(p, tile);
 if (buy) {
-await SoundFX.playFanfare();
+  SoundFX.action();
 setState(() {
 money[p] -= tile.price;
 tile.owner = p;
@@ -639,7 +640,7 @@ bought = true;
     (difficulty == BotDifficulty.easy
         ? (money[p] >= tile.price && _rng.nextInt(2) == 1)
         : (money[p] >= tile.price + reserve))) {
-  await SoundFX.playFanfare();
+        SoundFX.action();
   setState(() {
     money[p] -= tile.price;
     tile.owner = p;
@@ -856,18 +857,23 @@ Future<bool> _triggerChanceCard(int p) async {
       moveToIndex = 0;
       passStartBonus = true;
       break;
-    case 1:
-      int target1 = _rng.nextInt(40);
-      while (target1 == positions[p] || board[target1].type == TileType.chance) {
-        target1 = _rng.nextInt(40);
-      }
-      description = tr(
-        'Отправляйтесь на поле «${board[target1].name}»! Если это поле свободно — можете его купить, если занято — заплатите аренду.',
-        'Advance to "${board[target1].name}"! If this space is unowned, you may buy it; if owned, pay rent.',
-      );
-      moveToIndex = target1;
-      passStartBonus = true;
-      break;
+      case 1:
+        int target1 = _rng.nextInt(40);
+        while (target1 == positions[p] || board[target1].type == TileType.chance) {
+          target1 = _rng.nextInt(40);
+        }
+        final bool canBuy1 = board[target1].type == TileType.property;
+        description = tr(
+          canBuy1
+              ? 'Отправляйтесь на поле «${board[target1].name}»! Если это поле свободно — можете его купить, если занято — заплатите аренду.'
+              : 'Отправляйтесь на поле «${board[target1].name}»!',
+          canBuy1
+              ? 'Advance to "${board[target1].name}"! If this space is unowned, you may buy it; if owned, pay rent.'
+              : 'Advance to "${board[target1].name}"!',
+        );
+        moveToIndex = target1;
+        passStartBonus = true;
+        break;
     case 2:
       int target2 = _rng.nextInt(40);
       while (target2 == positions[p] || board[target2].type == TileType.chance) {
@@ -1744,20 +1750,16 @@ int _countProperties(int playerIdx) {
 
     final int bIdx = board.indexOf(tile);
     if (bIdx == -1) return;
-    final int row = bIdx <= 11
-        ? 9
-        : (bIdx <= 20 ? 20 - bIdx : (bIdx <= 31 ? 0 : bIdx - 31));
-    final int col = bIdx <= 11
-        ? 11 - bIdx
-        : (bIdx <= 20 ? 0 : (bIdx <= 31 ? bIdx - 20 : 11));
+      final coords = BoardGridWidget.coordsForIndex(bIdx);
+    final int row = coords.row;
+    final int col = coords.col;
     final Offset boardTopLeft = boardBox.localToGlobal(Offset.zero);
-    final double cellW = boardBox.size.width / 12;
-    final double cellH = boardBox.size.height / 10;
+    final double cellW = boardBox.size.width / BoardGridWidget.gridCols;
+    final double cellH = boardBox.size.height / BoardGridWidget.gridRows;
     final Offset startCenter = Offset(
       boardTopLeft.dx + (col + 0.5) * cellW,
       boardTopLeft.dy + (row + 0.5) * cellH,
     );
-
     final Offset badgeTopLeft = badgeBox.localToGlobal(Offset.zero);
     final Offset endCenter = Offset(
       badgeTopLeft.dx + badgeBox.size.width / 2,

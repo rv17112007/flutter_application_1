@@ -313,3 +313,67 @@ class _PlayerTokenWidgetState extends State<PlayerTokenWidget>
     );
   }
 }
+// единая кнопка ЗАКРЫТЬ я всех окон
+class GoldActionButton extends StatelessWidget {
+  final String text;
+  final VoidCallback onPressed;
+  final bool autofocus;
+  final List<Color> gradientColors;
+
+  const GoldActionButton({
+    super.key,
+    required this.text,
+    required this.onPressed,
+    this.autofocus = true,
+    this.gradientColors = const [Color(0xFF00897B), Color(0xFF00BFA5)],
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      height: 46,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        gradient: LinearGradient(colors: gradientColors),
+        border: Border.all(color: Colors.amberAccent, width: 2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.amberAccent.withValues(alpha: 0.45),
+            blurRadius: 12,
+            spreadRadius: 1,
+          ),
+          BoxShadow(
+            color: gradientColors.last.withValues(alpha: 0.35),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: ElevatedButton(
+        autofocus: autofocus,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Colors.transparent,
+          shadowColor: Colors.transparent,
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        onPressed: onPressed,
+        child: Text(
+          text,
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 1.4,
+            color: Colors.white,
+            shadows: [
+              Shadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 1)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

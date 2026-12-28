@@ -327,13 +327,24 @@ class BoardGridWidget extends StatelessWidget {
       ),
     );
   }
+  static const int gridCols = 12;
+  static const int gridRows = 10;
 
+  static ({int row, int col}) coordsForIndex(int bIdx) {
+    final int row = bIdx <= 11
+        ? 9
+        : (bIdx <= 20 ? 20 - bIdx : (bIdx <= 31 ? 0 : bIdx - 31));
+    final int col = bIdx <= 11
+        ? 11 - bIdx
+        : (bIdx <= 20 ? 0 : (bIdx <= 31 ? bIdx - 20 : 11));
+    return (row: row, col: col);
+  }
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        const int cols = 12;
-        const int rows = 10;
+        const int cols = gridCols;
+        const int rows = gridRows;
         final double cellWidth = constraints.maxWidth / cols;
         final double cellHeight = constraints.maxHeight / rows;
 
@@ -377,16 +388,11 @@ class BoardGridWidget extends StatelessWidget {
               Builder(
                 builder: (_) {
                   // Координаты на сетке 12x10 (0..39 по часовой стрелке от нижнего правого угла СТАРТ)
-                  final int row = bIdx <= 11
-                      ? 9
-                      : (bIdx <= 20 ? 20 - bIdx : (bIdx <= 31 ? 0 : bIdx - 31));
-                  final int col = bIdx <= 11
-                      ? 11 - bIdx
-                      : (bIdx <= 20 ? 0 : (bIdx <= 31 ? bIdx - 20 : 11));
-
+                  final coords = coordsForIndex(bIdx);
+                  final int row = coords.row;
+                  final int col = coords.col;
                   final bool isSteppedOn = bIdx == activeTileIdx;
                   final double scale = isSteppedOn ? (isMoving ? 1.10 : 1.20) : 1.0;
-
                   return Positioned(
                     left: col * cellWidth,
                     top: row * cellHeight,

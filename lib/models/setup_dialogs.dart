@@ -1,8 +1,43 @@
 import 'package:material_ui/material_ui.dart';
 import 'game_enums.dart';
 import 'sound_fx.dart';
+import 'game_widgets.dart';
 
 class SetupDialogs {
+  static Widget _backButton({
+  required VoidCallback onPressed,
+  double height = 48,
+}) {
+  return SizedBox(
+    height: height,
+    child: OutlinedButton.icon(
+      onPressed: () {
+        SoundFX.step();
+        onPressed();
+      },
+      icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 16),
+      label: Text(
+        tr('НАЗАД', 'BACK'),
+        style: const TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 1.0,
+        ),
+      ),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: Colors.white70,
+        side: BorderSide(
+          color: Colors.white.withValues(alpha: 0.35),
+          width: 1.5,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+      ),
+    ),
+  );
+}
   static void showGameModeDialog({
     required BuildContext context,
     String? prefilledRoomCode,
@@ -259,8 +294,6 @@ const Icon(Icons.arrow_forward_ios_rounded, size: 18, color: Colors.white70),
 );
 }
 
-
-
 static void showOnlineLobbyDialog({
 required BuildContext context,
 String? prefilledRoomCode,
@@ -404,38 +437,13 @@ border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 Row(
                   children: [
                     // Кнопка НАЗАД слева
-                    SizedBox(
-                      height: 48,
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          SoundFX.step();
-                          Navigator.pop(ctx);
-                          onBack();
-                        },
-                        icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 16),
-                        label: Text(
-                          tr('НАЗАД', 'BACK'),
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 1.0,
-                          ),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white70,
-                          side: BorderSide(
-                            color: Colors.white.withValues(alpha: 0.35),
-                            width: 1.5,
-                          ),
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                      ),
+                    _backButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        onBack();
+                      },
                     ),
                     const SizedBox(width: 12),
-
                     // Кнопка ОТКРЫТЬ ЛОББИ / ПРИСОЕДИНИТЬСЯ справа
                     Expanded(
                       child: Container(
@@ -833,112 +841,44 @@ actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
 actions: [
 Row(
 children: [
-SizedBox(
-height: 50,
-child: OutlinedButton.icon(
-onPressed: () {
-SoundFX.step();
-Navigator.pop(ctx);
-onBack();
-},
-icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 16),
-label: Text(
-tr('НАЗАД', 'BACK'),
-style: const TextStyle(
-fontSize: 14,
-fontWeight: FontWeight.w900,
-letterSpacing: 1.0,
-),
-),
-style: OutlinedButton.styleFrom(
-foregroundColor: Colors.white70,
-side: BorderSide(
-color: Colors.white.withValues(alpha: 0.35),
-width: 1.5,
-),
-padding: const EdgeInsets.symmetric(horizontal: 14),
-shape: RoundedRectangleBorder(
-borderRadius: BorderRadius.circular(14),
-),
-),
-),
-),
+                    _backButton(
+                      height: 50,
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        onBack();
+                      },
+                    ),
 const SizedBox(width: 12),
-Expanded(
-child: Container(
-height: 50,
-decoration: BoxDecoration(
-borderRadius: BorderRadius.circular(14),
-gradient: const LinearGradient(
-colors: [Color(0xFF00897B), Color(0xFF00BFA5)],
-),
-border: Border.all(color: Colors.amberAccent, width: 2),
-boxShadow: [
-BoxShadow(
-color: Colors.amberAccent.withValues(alpha: 0.55),
-blurRadius: 16,
-spreadRadius: 1,
-),
-BoxShadow(
-color: const Color(0xFF00BFA5).withValues(alpha: 0.4),
-blurRadius: 10,
-offset: const Offset(0, 4),
-),
-],
-),
-child: ElevatedButton(
-onPressed: () {
-SoundFX.unlock();
-if (!slotIsBot.take(selectedCount).contains(false)) {
-SoundFX.alert();
-return;
-}
-final finalNames = List.generate(selectedCount, (i) {
-final raw = controllers[i].text.trim();
-if (slotIsBot[i]) {
-return tr('Бот', 'Bot');
-}
-if (raw.isEmpty) {
-return i == 0 ? 'OOA' : tr('Игрок ${i + 1}', 'Player ${i + 1}');
-}
-return raw;
-});
-final finalBots = slotIsBot.take(selectedCount).toList();
-Navigator.pop(ctx);
-onStartGame(
-count: selectedCount,
-names: finalNames,
-bots: finalBots,
-chosen: selectedDiff,
-);
-},
-style: ElevatedButton.styleFrom(
-backgroundColor: Colors.transparent,
-shadowColor: Colors.transparent,
-foregroundColor: Colors.white,
-shape: RoundedRectangleBorder(
-borderRadius: BorderRadius.circular(12),
-),
-),
-child: Text(
-tr('НАЧАТЬ ИГРУ', 'START GAME'),
-style: const TextStyle(
-fontSize: 16,
-fontWeight: FontWeight.w900,
-letterSpacing: 1.3,
-color: Colors.white,
-shadows: [
-Shadow(
-color: Colors.black54,
-blurRadius: 4,
-offset: Offset(0, 1),
-),
-],
-),
-),
-),
-),
-),
+                    Expanded(
+                      child: GoldActionButton(
+                        text: tr('НАЧАТЬ ИГРУ', 'START GAME'),
+                        onPressed: () {
+                          SoundFX.unlock();
+                          if (!slotIsBot.take(selectedCount).contains(false)) {
+                            SoundFX.alert();
+                            return;
+                          }
+                          final finalNames = List.generate(selectedCount, (i) {
+                            final raw = controllers[i].text.trim();
+                            if (slotIsBot[i]) {
+                              return tr('Бот', 'Bot');
+                            }
+                            if (raw.isEmpty) {
+                              return i == 0 ? 'OOA' : tr('Игрок ${i + 1}', 'Player ${i + 1}');
+                            }
+                            return raw;
+                          });
+                          final finalBots = slotIsBot.take(selectedCount).toList();
+                          Navigator.pop(ctx);
+                          onStartGame(
+                            count: selectedCount,
+                            names: finalNames,
+                            bots: finalBots,
+                            chosen: selectedDiff,
+                          );
+                        },
+                      ),
+                    ),
 ],
 ),
 ],

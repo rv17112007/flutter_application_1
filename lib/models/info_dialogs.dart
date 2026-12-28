@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'board_tile.dart';
 import 'game_enums.dart';
 import 'sound_fx.dart';
+import 'game_widgets.dart';
 
 class InfoDialogs {
   static void showRulesDialog(BuildContext context) {
@@ -109,13 +110,9 @@ class InfoDialogs {
           ),
         ),
         actions: [
-          ElevatedButton(
+          GoldActionButton(
+            text: tr('ЗАКРЫТЬ', 'CLOSE'),
             onPressed: () => Navigator.pop(ctx),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.teal.shade600,
-              foregroundColor: Colors.white,
-            ),
-            child: Text(tr('Понятно', 'Got it')),
           ),
         ],
       ),
@@ -373,53 +370,10 @@ colors: List.generate(playerCount, colorOf),
 ),
 ),
 actions: [
-Container(
-width: double.infinity,
-height: 46,
-decoration: BoxDecoration(
-borderRadius: BorderRadius.circular(14),
-gradient: const LinearGradient(
-colors: [Color(0xFF00897B), Color(0xFF00BFA5)],
-),
-border: Border.all(color: Colors.amberAccent, width: 2),
-boxShadow: [
-BoxShadow(
-color: Colors.amberAccent.withValues(alpha: 0.55),
-blurRadius: 14,
-spreadRadius: 1,
-),
-BoxShadow(
-color: const Color(0xFF00BFA5).withValues(alpha: 0.4),
-blurRadius: 8,
-offset: const Offset(0, 3),
-),
-],
-),
-child: ElevatedButton(
-autofocus: true,
-style: ElevatedButton.styleFrom(
-backgroundColor: Colors.transparent,
-shadowColor: Colors.transparent,
-foregroundColor: Colors.white,
-shape: RoundedRectangleBorder(
-borderRadius: BorderRadius.circular(12),
-),
-),
-onPressed: () => Navigator.pop(ctx),
-child: Text(
-tr('ЗАКРЫТЬ', 'CLOSE'),
-style: const TextStyle(
-fontSize: 16,
-fontWeight: FontWeight.w900,
-letterSpacing: 1.5,
-color: Colors.white,
-shadows: [
-Shadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 1)),
-],
-),
-),
-),
-),
+          GoldActionButton(
+            text: tr('ЗАКРЫТЬ', 'CLOSE'),
+            onPressed: () => Navigator.pop(ctx),
+          ),
 ],
 ),
 );
