@@ -62,7 +62,7 @@ class SetupDialogs {
                 ),
               ),
               content: SizedBox(
-                width: 400,
+                width: 460,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -560,14 +560,6 @@ child: Column(
 mainAxisSize: MainAxisSize.min,
 crossAxisAlignment: CrossAxisAlignment.stretch,
 children: [
-Text(
-tr('Количество игроков:', 'Number of players:'),
-style: const TextStyle(
-color: Colors.white70,
-fontWeight: FontWeight.bold,
-fontSize: 13,
-),
-),
 const SizedBox(height: 6),
 Row(
 children: [2, 3, 4].map((cnt) {
@@ -613,8 +605,8 @@ const SizedBox(height: 6),
 ...List.generate(selectedCount, (i) {
 final color = playerColors[i];
 return Container(
-margin: const EdgeInsets.only(bottom: 8),
-padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+margin: const EdgeInsets.only(bottom: 6),
+padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
 decoration: BoxDecoration(
 color: Colors.white.withValues(alpha: 0.06),
 borderRadius: BorderRadius.circular(10),
@@ -643,6 +635,7 @@ fontSize: 14,
 ),
 decoration: InputDecoration(
 isDense: true,
+contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
 hintText: tr('Введите имя игрока', 'Enter player name'),
 hintStyle: const TextStyle(color: Colors.white38),
 border: InputBorder.none,
@@ -673,7 +666,7 @@ borderRadius: BorderRadius.circular(8),
 selectedColor: Colors.black,
 fillColor: color,
 color: Colors.white70,
-constraints: const BoxConstraints(minHeight: 30, minWidth: 68),
+constraints: const BoxConstraints(minHeight: 24, minWidth: 64),
 children: [
 Text(
 tr('Человек', 'Human'),

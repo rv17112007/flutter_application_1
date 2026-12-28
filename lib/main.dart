@@ -1,4 +1,4 @@
-/* 28 дек 20:35 */
+/* 28 дек 23:18 */
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/services.dart';
@@ -415,23 +415,31 @@ logs.insert(0, msg);
 if (logs.length > 50) logs.removeLast();
 });
 }
-Color _logColorFor(String msg, bool isLatest) {
-  for (int i = 0; i < playerCount; i++) {
-    final name = _playerName(i);
-    if (msg.contains(name)) {
-      final base = _colorOf(i);
-      return isLatest ? base : base.withValues(alpha: 0.72);
+  Color _logColorFor(String msg, bool isLatest) {
+    final clean = msg.trim();
+    for (int i = 0; i < playerCount; i++) {
+      final name = _playerName(i);
+      if (clean.startsWith(name)) {
+        final base = _colorOf(i);
+        return isLatest ? base : base.withValues(alpha: 0.72);
+      }
     }
+    for (int i = 0; i < playerCount; i++) {
+      final name = _playerName(i);
+      if (clean.contains(name)) {
+        final base = _colorOf(i);
+        return isLatest ? base : base.withValues(alpha: 0.72);
+      }
+    }
+    return isLatest ? Colors.white : Colors.white60;
   }
-  return isLatest ? Colors.white : Colors.white60;
-}
 Future<void> _payJailFine() async {
   SoundFX.unlock();
   if (isAnimating) return;
   int p = currentPlayer;
   if (!inJail[p] || money[p] < 50) return;
 
-  await SoundFX.action();
+  SoundFX.action();
   setState(() {
     money[p] -= 50;
     freeParkingPot += 50;
@@ -473,7 +481,7 @@ Future _takeTurn() async {
       jailTurns[p] = 0;
     });
     await _saveGame();
-    await SoundFX.alert();
+    SoundFX.alert();
     await Future.delayed(const Duration(milliseconds: 900));
     _endTurn();
     return;
@@ -490,7 +498,7 @@ Future _takeTurn() async {
       '${_playerName(p)} платит штраф 50 и выходит из тюрьмы (фонд Парковки: $freeParkingPot).',
       '${_playerName(p)} pays 50 fine to leave jail (Parking pot: $freeParkingPot).',
     ));
-    await SoundFX.action();
+    SoundFX.action();
     await Future.delayed(const Duration(milliseconds: 400));
   }
 
@@ -541,7 +549,7 @@ Future _takeTurn() async {
     } else {
       final int attempt = jailTurns[p] + 1;
       if (attempt < 3) {
-        await SoundFX.alert();
+        SoundFX.alert();
         setState(() => jailTurns[p] = attempt);
         _addLog(tr(
           'Дубль не выпал (попытка $attempt из 3). ${_playerName(p)} остаётся в тюрьме.',
@@ -551,7 +559,7 @@ Future _takeTurn() async {
         _endTurn();
         return;
       } else {
-        await SoundFX.alert();
+        SoundFX.alert();
         if (money[p] < 50) {
           _autoLiquidateForDebt(p, 50);
         }
@@ -581,7 +589,7 @@ Future _takeTurn() async {
 
   for (int i = 0; i < steps; i++) {
     await Future.delayed(const Duration(milliseconds: 160));
-    await SoundFX.step();
+    SoundFX.step();
     final int nextPos = (positions[p] + 1) % 40;
     setState(() {
       positions[p] = nextPos;
@@ -596,7 +604,7 @@ Future _takeTurn() async {
 
     if (nextPos == 0) {
       await Future.delayed(const Duration(milliseconds: 150));
-      await SoundFX.coinBonus();
+      SoundFX.coinBonus();
       await Future.delayed(const Duration(milliseconds: 350));
     }
   }
@@ -677,7 +685,7 @@ break;
     ));
   } else if (!bought) {
     setState(() => isDeclinedTile = true);
-    await SoundFX.step();
+    SoundFX.step();
     _addLog(tr(
       '${_playerName(p)} отказывается от покупки «${tile.name}».',
       '${_playerName(p)} declines buying "${tile.name}".',
@@ -688,7 +696,7 @@ break;
     } else if (tile.owner != p && !tile.isMortgaged) {
       int rent = _calculateRent(tile);
       int owner = tile.owner!;
-      await SoundFX.coinBonus();
+      SoundFX.coinBonus();
       await _animateMoneyTransfer(p, owner, rent);
       setState(() {
         money[p] -= rent;
@@ -700,7 +708,7 @@ break;
       ));
     }
 } else if (tile.type == TileType.tax) {
-await SoundFX.alert();
+SoundFX.alert();
 setState(() {
 money[p] -= tile.price;
 freeParkingPot += tile.price;
@@ -711,7 +719,7 @@ freeParkingPot += tile.price;
     ));
 } else if (tile.type == TileType.parking) {
 if (freeParkingPot > 0) {
-await SoundFX.action();
+SoundFX.action();
 int won = freeParkingPot;
 setState(() {
 money[p] += won;
@@ -731,7 +739,7 @@ freeParkingPot = 0;
   final bool alreadyHandled = await _triggerChanceCard(p);
   if (alreadyHandled) return;
 } else if (tile.type == TileType.goToJail) {
-  await SoundFX.alert();
+  SoundFX.alert();
   setState(() {
     positions[p] = 11;
     inJail[p] = true;
@@ -742,7 +750,7 @@ freeParkingPot = 0;
     '${_playerName(p)} goes to jail!',
   ));
 } else if (tile.type == TileType.start) {
-  await SoundFX.coinBonus();
+  SoundFX.coinBonus();
   setState(() {
     money[p] += 25;
   });
@@ -755,7 +763,7 @@ if (isBot[p]) {
 _botManageProperties(p);
 }
 if (_totalNetWorth(p) < 0) {
-await SoundFX.alert();
+SoundFX.alert();
 setState(() {
 isBankrupt[p] = true;
 for (var t in board.where((t) => t.owner == p)) {
@@ -1224,10 +1232,10 @@ if (money[p] > moneyBefore) {
 _launchFireworks();
 SoundFX.fireworks();
 } else {
-await SoundFX.action();
+SoundFX.action();
 }
 } else {
-await SoundFX.sadTrombone();
+SoundFX.sadTrombone();
 }
 _addLog('${tr('Шанс', 'Chance')} (${_playerName(p)}): $description');
 if (cardIdx == 9) {
@@ -1250,7 +1258,7 @@ setState(() => movingPlayerIndex = p);
 await Future.delayed(const Duration(milliseconds: 120));
 for (int i = 0; i < stepCount; i++) {
 await Future.delayed(const Duration(milliseconds: 140));
-await SoundFX.step();
+SoundFX.step();
 final int nextPos = isBackward
 ? (positions[p] - 1 + 40) % 40
 : (positions[p] + 1) % 40;
@@ -1267,16 +1275,14 @@ _addLog(tr(
 });
 if (passedStart) {
 await Future.delayed(const Duration(milliseconds: 150));
-await SoundFX.coinBonus();
+SoundFX.coinBonus();
 await Future.delayed(const Duration(milliseconds: 300));
 }
 }
 await Future.delayed(const Duration(milliseconds: 220));
 setState(() => movingPlayerIndex = null);
-if (targetIdx != 0) {
 await _handleTile(p, board[targetIdx]);
 return true;
-}
 }
 return false;
 }
@@ -2378,7 +2384,6 @@ State<_FlyingCrestWidget> createState() => _FlyingCrestWidgetState();
 class _FlyingCrestWidgetState extends State<_FlyingCrestWidget>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
-
   @override
   void initState() {
     super.initState();
@@ -2387,13 +2392,11 @@ class _FlyingCrestWidgetState extends State<_FlyingCrestWidget>
       duration: const Duration(milliseconds: 1750),
     )..forward().whenComplete(widget.onComplete);
   }
-
   @override
   void dispose() {
     _ctrl.dispose();
     super.dispose();
   }
-
   @override
   Widget build(BuildContext context) {
     return IgnorePointer(
@@ -2401,19 +2404,20 @@ class _FlyingCrestWidgetState extends State<_FlyingCrestWidget>
         animation: _ctrl,
         builder: (context, child) {
           final double v = _ctrl.value;
-
-          final double flyT = (v / 0.37).clamp(0.0, 1.0);
+          // 1. Полёт до плашки игрока (первая часть анимации: 0.0 -> 0.55)
+          final double flyT = (v / 0.55).clamp(0.0, 1.0);
           final double t = Curves.easeInOutCubic.transform(flyT);
-
           final double arcY = -45.0 * sin(t * pi);
           final Offset pos = Offset.lerp(widget.start, widget.end, t)! + Offset(0, arcY);
-
-          final double scale = t < 0.35
-              ? (1.0 + (t / 0.35) * 0.35)
-              : (1.35 - ((t - 0.35) / 0.65) * 0.60);
-
+          // 2. Масштаб: в полёте растёт с 1.0 до 3.0, а уже на плашке (0.55 -> 1.0) сжимается с 3.0 до 0.0
+          final double scale;
+          if (v <= 0.55) {
+            scale = 1.0 + 2.0 * Curves.easeOutCubic.transform(flyT);
+          } else {
+            final double shrinkT = ((v - 0.55) / 0.45).clamp(0.0, 1.0);
+            scale = 3.0 * (1.0 - Curves.easeInCubic.transform(shrinkT));
+          }
           final double opacity = v > 0.92 ? (1.0 - (v - 0.92) / 0.08) : 1.0;
-
           const double size = 56.0;
           return Stack(
             children: [
