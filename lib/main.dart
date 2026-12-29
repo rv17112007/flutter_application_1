@@ -173,6 +173,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
         'difficulty': difficulty.index,
         'sound': SoundFX.enabled,
         'logs': logs,
+        'netWorthHistory': netWorthHistory,
         'tiles': board
             .map((t) => {
                   'owner': t.owner,
@@ -227,8 +228,18 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
           board[i].houses = item['houses'] ?? 0;
           board[i].isMortgaged = item['isMortgaged'] ?? false;
         }
-        netWorthHistory = List.generate(4, (_) => <int>[]);
-        _recordNetWorthSnapshot();
+        if (data['netWorthHistory'] != null) {
+          final rawHist = data['netWorthHistory'] as List<dynamic>;
+          netWorthHistory = List.generate(4, (i) {
+            if (i < rawHist.length) {
+              return List<int>.from(rawHist[i] as List<dynamic>);
+            }
+            return <int>[];
+          });
+        } else {
+          netWorthHistory = List.generate(4, (_) => <int>[]);
+          _recordNetWorthSnapshot();
+        }
       });
       _highlightTurnToken(currentPlayer);
       if (isBot[currentPlayer] && !isBankrupt[currentPlayer]) {

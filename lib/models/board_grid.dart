@@ -48,7 +48,7 @@ class BoardGridWidget extends StatelessWidget {
     if (houses == 0) return const SizedBox.shrink();
     if (houses == 5) {
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
         decoration: BoxDecoration(
           color: Colors.red.shade700,
           borderRadius: BorderRadius.circular(3),
@@ -57,7 +57,7 @@ class BoardGridWidget extends StatelessWidget {
         child: const Text(
           '-✪-',
           style: TextStyle(
-            fontSize: 8.5,
+            fontSize: 8.0,
             fontWeight: FontWeight.w900,
             color: Colors.amberAccent,
             height: 1.0,
@@ -188,7 +188,7 @@ class BoardGridWidget extends StatelessWidget {
                 children: [
                   if (tile.type == TileType.property)
                     Container(
-                      height: 12,
+                      height: 14,
                       padding: const EdgeInsets.symmetric(horizontal: 3),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
@@ -209,9 +209,13 @@ class BoardGridWidget extends StatelessWidget {
                           : Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Expanded(
+                              Expanded(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
                                   child: _buildHousesIndicator(tile.houses),
                                 ),
+                              ),
                                 Text(
                                   tile.owner == null
                                       ? '${tile.price}'
