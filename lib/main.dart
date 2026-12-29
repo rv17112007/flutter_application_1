@@ -104,6 +104,8 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
   int dice1 = 1;
   int dice2 = 1;
   bool isAnimating = false;
+  bool awaitingDebtSettlement = false;
+
   bool isRollingDice = false;
   bool isGameStarted = false;
   bool isOnlineMode = false;
@@ -216,6 +218,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
         isBankrupt = List<bool>.from(data['isBankrupt'] ?? List.filled(playerCount, false));
         freeParkingPot = data['freeParkingPot'] ?? 0;
         currentPlayer = data['currentPlayer'] ?? 0;
+        awaitingDebtSettlement = false;
         dice1 = data['dice1'] ?? 1;
         dice2 = data['dice2'] ?? 1;
         difficulty = BotDifficulty.values[data['difficulty'] ?? 1];
@@ -273,7 +276,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
       dice2 = 1;
       isAnimating = false;
       isDeclinedTile = false;
-      
+      awaitingDebtSettlement = false;
       final String diffText = chosen == BotDifficulty.easy
         ? tr('Простой', 'Easy')
         : tr('Сложный', 'Hard');
@@ -478,6 +481,11 @@ Future _takeTurn() async {
     _openMyPropertiesSheet(p);
     return;
   }
+    if (awaitingDebtSettlement) {
+      setState(() => awaitingDebtSettlement = false);
+      _endTurn();
+      return;
+    }
 
   final bool isHard = difficulty == BotDifficulty.hard;
 
@@ -703,8 +711,13 @@ break;
     ));
     await Future.delayed(const Duration(milliseconds: 450));
   }
+      } else if (tile.owner == p) {
+        _addLog(tr(
+          '${_playerName(p)}: вы на своём поле «${tile.name}», расслабьтесь!',
+          '${_playerName(p)}: you are on your own property "${tile.name}", relax!',
+        ));
+      } else if (tile.owner != p && !tile.isMortgaged) {
 
-    } else if (tile.owner != p && !tile.isMortgaged) {
       int rent = _calculateRent(tile);
       int owner = tile.owner!;
       SoundFX.coinBonus();
@@ -794,7 +807,10 @@ _showGameOverDialog(alive.isNotEmpty ? alive.first : 0);
 return;
 }
 } else if (!isBot[p] && money[p] < 0) {
-setState(() => isAnimating = false);
+    setState(() {
+      isAnimating = false;
+      awaitingDebtSettlement = true;
+    });
     _addLog(tr(
       '${_playerName(p)}: недостаточно средств! Откройте «Мои улицы», чтобы продать или заложить имущество.',
       '${_playerName(p)}: insufficient funds! Open "My Properties" to sell or mortgage assets.',
