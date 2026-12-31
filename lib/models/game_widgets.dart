@@ -390,7 +390,7 @@ class TokenFlyAnimator {
     required int endCol,
     required Color baseColor,
     required String label,
-    Duration duration = const Duration(milliseconds: 750),
+    Duration duration = const Duration(milliseconds: 1050),
   }) async {
     final boardBox = boardKey.currentContext?.findRenderObject() as RenderBox?;
     if (boardBox == null) return;
@@ -477,7 +477,7 @@ class _FlyingTokenOverlayState extends State<_FlyingTokenOverlay>
           final double t = Curves.easeInOutCubic.transform(_ctrl.value);
           final double arcY = -65.0 * sin(t * pi);
           final Offset pos = Offset.lerp(widget.start, widget.end, t)! + Offset(0, arcY);
-          final double scale = 1.0 + 0.55 * sin(t * pi);
+          final double scale = 1.0 + 2.0 * sin(t * pi); // Было 0.55 -> теперь плавно до 3.0 и обратно к 1.0
 
           return Stack(
             children: [

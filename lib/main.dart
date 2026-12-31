@@ -431,6 +431,9 @@ if (logs.length > 50) logs.removeLast();
 }
   Color _logColorFor(String msg, bool isLatest) {
     final clean = msg.trim();
+    if (clean.startsWith('Новая игра') || clean.startsWith('New game')) {
+      return isLatest ? Colors.white : Colors.white60;
+    }
     for (int i = 0; i < playerCount; i++) {
       final name = _playerName(i);
       if (clean.startsWith(name)) {
@@ -601,10 +604,12 @@ Future _takeTurn() async {
     setState(() => preparingPlayerIndex = null);
     await Future.delayed(const Duration(milliseconds: 90));
   }
+  // 1) В методе _takeTurn() замените цикл шагов (около 370-й строки):
+  // 2) В методе _triggerChanceCard() замените цикл шагов по карточке Шанс:
   setState(() => movingPlayerIndex = p);
-  await Future.delayed(const Duration(milliseconds: 120));
+  await Future.delayed(const Duration(milliseconds: 150));
   for (int i = 0; i < steps; i++) {
-    await Future.delayed(const Duration(milliseconds: 160));
+    await Future.delayed(const Duration(milliseconds: 300));
     SoundFX.step();
     final int nextPos = (positions[p] + 1) % 40;
     setState(() {
@@ -618,7 +623,7 @@ Future _takeTurn() async {
       }
     });
     if (nextPos == 0) {
-      await Future.delayed(const Duration(milliseconds: 150));
+      await Future.delayed(const Duration(milliseconds: 180));
       SoundFX.coinBonus();
       await Future.delayed(const Duration(milliseconds: 350));
     }
@@ -1311,7 +1316,7 @@ final int oldPos = positions[p];
 setState(() => movingPlayerIndex = p);
 await Future.delayed(const Duration(milliseconds: 120));
 for (int i = 0; i < stepCount; i++) {
-await Future.delayed(const Duration(milliseconds: 140));
+await Future.delayed(const Duration(milliseconds: 280));
 SoundFX.step();
 final int nextPos = isBackward
 ? (positions[p] - 1 + 40) % 40
@@ -1686,17 +1691,22 @@ void _endTurn() {
     Future.delayed(const Duration(milliseconds: 950), _takeTurn);
   }
 }
-Future<void> _highlightTurnToken(int playerIdx) async {
-  if (!mounted || !isGameStarted || isBankrupt[playerIdx]) return;
-  setState(() => preparingPlayerIndex = playerIdx);
-  await Future.delayed(const Duration(milliseconds: 460));
-  if (!mounted) return;
-  setState(() {
-    if (preparingPlayerIndex == playerIdx) {
-      preparingPlayerIndex = null;
+  // 3) Полностью замените метод _highlightTurnToken (около 870-й строки):
+  Future<void> _highlightTurnToken(int playerIdx) async {
+    if (!mounted || !isGameStarted || isBankrupt[playerIdx]) return;
+    for (int b = 0; b < 3; b++) {
+      if (!mounted || currentPlayer != playerIdx || isAnimating) return;
+      setState(() => preparingPlayerIndex = playerIdx);
+      await Future.delayed(const Duration(milliseconds: 230));
+      if (!mounted) return;
+      setState(() {
+        if (preparingPlayerIndex == playerIdx) {
+          preparingPlayerIndex = null;
+        }
+      });
+      await Future.delayed(const Duration(milliseconds: 150));
     }
-  });
-}
+  }
 Future<bool> _askBuyDialog(int playerIdx, BoardTile tile) {
   return TileAndBuyDialogs.askBuyDialog(
     context: context,

@@ -350,27 +350,23 @@ class BoardGridWidget extends StatelessWidget {
         const int rows = gridRows;
         final double cellWidth = constraints.maxWidth / cols;
         final double cellHeight = constraints.maxHeight / rows;
-
         final int? activeTileIdx = isDeclinedTile
             ? null
-            : (movingPlayerIndex != null
+            : (movingPlayerIndex != null && movingPlayerIndex! >= 0
                 ? positions[movingPlayerIndex!]
                 : (isGameStarted ? positions[currentPlayer] : null));
-        final bool isMoving = movingPlayerIndex != null;
-
+        final bool isMoving = movingPlayerIndex != null && movingPlayerIndex! >= 0;
         Alignment alignmentForCoords(int row, int col) {
           final double ax = col == 0 ? -1.0 : (col == cols - 1 ? 1.0 : 0.0);
           final double ay = row == 0 ? -1.0 : (row == rows - 1 ? 1.0 : 0.0);
           return Alignment(ax, ay);
         }
-
         // Сортируем индексы 0..39 так, чтобы активная клетка рисовалась последней (поверх остальных)
         final List<int> orderedTileIndices = [
           for (int i = 0; i < 40; i++)
             if (i != activeTileIdx) i,
           ?activeTileIdx,
         ];
-
         return Stack(
           clipBehavior: Clip.none,
           children: [
