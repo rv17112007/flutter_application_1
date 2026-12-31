@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 class DiceBoxWidget extends StatefulWidget {
@@ -373,6 +374,131 @@ class GoldActionButton extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+class TokenFlyAnimator {
+  static Future<void> flyToTile({
+    required BuildContext context,
+    required GlobalKey boardKey,
+    required int gridCols,
+    required int gridRows,
+    required int startRow,
+    required int startCol,
+    required int endRow,
+    required int endCol,
+    required Color baseColor,
+    required String label,
+    Duration duration = const Duration(milliseconds: 750),
+  }) async {
+    final boardBox = boardKey.currentContext?.findRenderObject() as RenderBox?;
+    if (boardBox == null) return;
+
+    final Offset boardTopLeft = boardBox.localToGlobal(Offset.zero);
+    final double cellW = boardBox.size.width / gridCols;
+    final double cellH = boardBox.size.height / gridRows;
+
+    final Offset startCenter = Offset(
+      boardTopLeft.dx + (startCol + 0.5) * cellW,
+      boardTopLeft.dy + (startRow + 0.5) * cellH,
+    );
+    final Offset endCenter = Offset(
+      boardTopLeft.dx + (endCol + 0.5) * cellW,
+      boardTopLeft.dy + (endRow + 0.5) * cellH,
+    );
+
+    late OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => _FlyingTokenOverlay(
+        baseColor: baseColor,
+        label: label,
+        start: startCenter,
+        end: endCenter,
+        duration: duration,
+        onComplete: () {
+          if (entry.mounted) entry.remove();
+        },
+      ),
+    );
+
+    Overlay.of(context).insert(entry);
+    await Future.delayed(duration);
+  }
+}
+
+class _FlyingTokenOverlay extends StatefulWidget {
+  final Color baseColor;
+  final String label;
+  final Offset start;
+  final Offset end;
+  final Duration duration;
+  final VoidCallback onComplete;
+
+  const _FlyingTokenOverlay({
+    required this.baseColor,
+    required this.label,
+    required this.start,
+    required this.end,
+    required this.duration,
+    required this.onComplete,
+  });
+
+  @override
+  State<_FlyingTokenOverlay> createState() => _FlyingTokenOverlayState();
+}
+
+class _FlyingTokenOverlayState extends State<_FlyingTokenOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: widget.duration,
+    )..forward().whenComplete(widget.onComplete);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const double size = 34.0;
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (context, child) {
+          final double t = Curves.easeInOutCubic.transform(_ctrl.value);
+          final double arcY = -65.0 * sin(t * pi);
+          final Offset pos = Offset.lerp(widget.start, widget.end, t)! + Offset(0, arcY);
+          final double scale = 1.0 + 0.55 * sin(t * pi);
+
+          return Stack(
+            children: [
+              Positioned(
+                left: pos.dx - size / 2,
+                top: pos.dy - size / 2,
+                child: Transform.scale(
+                  scale: scale,
+                  child: PlayerTokenWidget(
+                    baseColor: widget.baseColor,
+                    size: size,
+                    isMoving: true,
+                    isActive: true,
+                    isPreparing: false,
+                    label: widget.label,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

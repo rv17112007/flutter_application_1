@@ -1,4 +1,4 @@
-/* 28 дек 23:18 */
+/* 31 дек 12:41 */
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/services.dart';
@@ -595,17 +595,14 @@ Future _takeTurn() async {
       }
     }
   }
-
   for (int b = 0; b < 3; b++) {
     setState(() => preparingPlayerIndex = p);
     await Future.delayed(const Duration(milliseconds: 110));
     setState(() => preparingPlayerIndex = null);
     await Future.delayed(const Duration(milliseconds: 90));
   }
-
   setState(() => movingPlayerIndex = p);
   await Future.delayed(const Duration(milliseconds: 120));
-
   for (int i = 0; i < steps; i++) {
     await Future.delayed(const Duration(milliseconds: 160));
     SoundFX.step();
@@ -620,7 +617,6 @@ Future _takeTurn() async {
         ));
       }
     });
-
     if (nextPos == 0) {
       await Future.delayed(const Duration(milliseconds: 150));
       SoundFX.coinBonus();
@@ -643,7 +639,40 @@ Future _takeTurn() async {
   }
 }
 
-Future _handleTile(int p, BoardTile tile) async {
+  Future<void> _sendPlayerToJail(int p, {String? customLog}) async {
+    if (!mounted) return;
+    final startCoords = BoardGridWidget.coordsForIndex(positions[p]);
+    final endCoords = BoardGridWidget.coordsForIndex(11);
+
+    // Скрываем обычную фишку на время полёта
+    setState(() => movingPlayerIndex = -1);
+
+    await TokenFlyAnimator.flyToTile(
+      context: context,
+      boardKey: _boardKey,
+      gridCols: BoardGridWidget.gridCols,
+      gridRows: BoardGridWidget.gridRows,
+      startRow: startCoords.row,
+      startCol: startCoords.col,
+      endRow: endCoords.row,
+      endCol: endCoords.col,
+      baseColor: _colorOf(p),
+      label: _tokenLabelOf(p),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      movingPlayerIndex = null;
+      positions[p] = 11;
+      inJail[p] = true;
+      jailTurns[p] = 0;
+    });
+    if (customLog != null) {
+      _addLog(customLog);
+    }
+  }
+
+Future _handleTile(int p, BoardTile tile, {bool fromChance = false}) async {
 if (tile.type == TileType.property) {
 if (tile.owner == null) {
 bool bought = false;
@@ -663,22 +692,26 @@ await _animateCrestToPlayer(p, tile);
       ));
 _celebrateMonopolyIfCompleted(p, tile);
 bought = true;
-}} else if (isBot[p] &&
-    (difficulty == BotDifficulty.easy
-        ? (money[p] >= tile.price && _rng.nextInt(2) == 1)
-        : (money[p] >= tile.price + reserve))) {
-        SoundFX.action();
-  setState(() {
-    money[p] -= tile.price;
-    tile.owner = p;
-  });
-  await _animateCrestToPlayer(p, tile);
-  _addLog(tr(
-    '${_playerName(p)} купил «${tile.name}» за ${tile.price}.',
-    '${_playerName(p)} bought "${tile.name}" for ${tile.price}.',
-  ));
-  _celebrateMonopolyIfCompleted(p, tile);
-   bought = true;
+}} else if (isBot[p]) {
+  final bool hasSameGroup = tile.groupId.isNotEmpty &&
+      board.any((t) => t != tile && t.groupId == tile.groupId && t.owner == p);
+  final bool shouldBuy = difficulty == BotDifficulty.easy
+      ? (money[p] >= tile.price && (hasSameGroup || _rng.nextInt(2) == 1))
+      : (hasSameGroup ? money[p] >= tile.price : money[p] >= tile.price + reserve);
+  if (shouldBuy) {
+    SoundFX.action();
+    setState(() {
+      money[p] -= tile.price;
+      tile.owner = p;
+    });
+    await _animateCrestToPlayer(p, tile);
+    _addLog(tr(
+      '${_playerName(p)} купил «${tile.name}» за ${tile.price}.',
+      '${_playerName(p)} bought "${tile.name}" for ${tile.price}.',
+    ));
+    _celebrateMonopolyIfCompleted(p, tile);
+    bought = true;
+  }
 }
 int startBid = (tile.price * 0.5).round();
 int botReserve = difficulty == BotDifficulty.easy ? 180 : 120;
@@ -705,10 +738,17 @@ break;
   } else if (!bought) {
     setState(() => isDeclinedTile = true);
     SoundFX.step();
-    _addLog(tr(
-      '${_playerName(p)} отказывается от покупки «${tile.name}».',
-      '${_playerName(p)} declines buying "${tile.name}".',
-    ));
+    if (money[p] < tile.price) {
+      _addLog(tr(
+        'У ${_playerName(p)} у игрока нет денег на покупку «${tile.name}» (нужно ${tile.price}).',
+        '${_playerName(p)} Playerhas no money to buy "${tile.name}" (needs ${tile.price}).',
+      ));
+    } else {
+      _addLog(tr(
+        '${_playerName(p)} отказывается от покупки «${tile.name}».',
+        '${_playerName(p)} declines buying "${tile.name}".',
+      ));
+    }
     await Future.delayed(const Duration(milliseconds: 450));
   }
       } else if (tile.owner == p) {
@@ -764,26 +804,25 @@ freeParkingPot = 0;
   if (alreadyHandled) return;
 } else if (tile.type == TileType.goToJail) {
   SoundFX.alert();
-  setState(() {
-    positions[p] = 11;
-    inJail[p] = true;
-    jailTurns[p] = 0;
-  });
-  _addLog(tr(
-    '${_playerName(p)} отправляется в тюрьму!',
-    '${_playerName(p)} goes to jail!',
-  ));
-} else if (tile.type == TileType.start) {
-  SoundFX.coinBonus();
-  setState(() {
-    money[p] += 25;
-  });
-  _addLog(tr(
-    'Точная остановка на поле «СТАРТ»: ${_playerName(p)} получает дополнительный бонус +25',
-    'Exact landing on "GO": ${_playerName(p)} gets an extra +25 bonus',
-  ));
-}
-if (isBot[p]) {
+  await _sendPlayerToJail(
+    p,
+    customLog: tr(
+      '${_playerName(p)} отправляется в тюрьму!',
+      '${_playerName(p)} goes to jail!',
+    ),
+  );
+  } else if (tile.type == TileType.start) {
+    if (!fromChance) {
+      SoundFX.coinBonus();
+      setState(() {
+        money[p] += 25;
+      });
+      _addLog(tr(
+        'Точная остановка на поле «СТАРТ»: ${_playerName(p)} получает дополнительный бонус +25',
+        'Exact landing on "GO": ${_playerName(p)} gets an extra +25 bonus',
+      ));
+    }
+  }if (isBot[p]) {
 _botManageProperties(p);
 }
 if (_totalNetWorth(p) < 0) {
@@ -997,7 +1036,6 @@ Future<bool> _triggerChanceCard(int p) async {
     SoundFX.step();
     int? selectedIndex;
     bool isFlipFinished = false;
-
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -1037,14 +1075,12 @@ Future<bool> _triggerChanceCard(int p) async {
                       final double cardW = (totalW - gap * (cols - 1)) / cols;
                       final double cardH = cardW / 0.92;
                       final double totalH = cardH * rows + gap * (rows - 1);
-
                       // Выбранную карточку рисуем последней, чтобы она всегда была поверх остальных
                       final orderedIndices = [
                         for (int i = 0; i < 12; i++)
                           if (i != selectedIndex) i,
                         if (selectedIndex != null) selectedIndex!,
                       ];
-
                       return SizedBox(
                         width: totalW,
                         height: totalH,
@@ -1059,7 +1095,6 @@ Future<bool> _triggerChanceCard(int p) async {
                                   final int c = idx % cols;
                                   final double baseLeft = c * (cardW + gap);
                                   final double baseTop = r * (cardH + gap);
-
                                   return TweenAnimationBuilder<double>(
                                     tween: Tween<double>(begin: 0.0, end: isSelected ? 1.0 : 0.0),
                                     duration: const Duration(milliseconds: 680),
@@ -1073,20 +1108,16 @@ Future<bool> _triggerChanceCard(int p) async {
                                       final bool showFront = val >= 0.5;
                                       final double angle = val * pi;
                                       final double scaleX = cos(angle).abs().clamp(0.02, 1.0);
-
                                       // Плавное увеличение ровно в 2 раза (от 1.0 до 2.0)
                                       final double curW = cardW * (1.0 + 1.0 * val);
                                       final double curH = cardH * (1.0 + 1.0 * val);
-
                                       // При увеличении в 2 раза смещаем к центру так, чтобы карточка не выходила за края сетки
                                       final double targetLeft = (baseLeft + cardW / 2 - curW / 2)
                                           .clamp(0.0, totalW - curW);
                                       final double targetTop = (baseTop + cardH / 2 - curH / 2)
                                           .clamp(0.0, totalH - curH);
-
                                       final double left = baseLeft + (targetLeft - baseLeft) * val;
                                       final double top = baseTop + (targetTop - baseTop) * val;
-
                                       return Positioned(
                                         left: left,
                                         top: top,
@@ -1266,12 +1297,8 @@ SoundFX.sadTrombone();
 }
 _addLog('${tr('Шанс', 'Chance')} (${_playerName(p)}): $description');
 if (cardIdx == 9) {
-setState(() {
-positions[p] = 11;
-inJail[p] = true;
-jailTurns[p] = 0;
-});
-return false;
+  await _sendPlayerToJail(p);
+  return false;
 }
 if (moveToIndex != null) {
 final int targetIdx = moveToIndex;
@@ -1308,7 +1335,7 @@ await Future.delayed(const Duration(milliseconds: 300));
 }
 await Future.delayed(const Duration(milliseconds: 220));
 setState(() => movingPlayerIndex = null);
-await _handleTile(p, board[targetIdx]);
+await _handleTile(p, board[targetIdx], fromChance: true);
 return true;
 }
 return false;
@@ -1713,8 +1740,8 @@ void _showTileInfo(BoardTile tile) {
       celebrateMonopolyIfCompleted: _celebrateMonopolyIfCompleted,
     );
   }
-  void _openMyPropertiesSheet(int ownerIdx) {
-    PropertyAndTradeDialogs.openMyPropertiesSheet(
+  Future<void> _openMyPropertiesSheet(int ownerIdx) async {
+    await PropertyAndTradeDialogs.openMyPropertiesSheet(
       context: context,
       ownerIdx: ownerIdx,
       board: board,
@@ -1728,6 +1755,13 @@ void _showTileInfo(BoardTile tile) {
       onStateChanged: () => setState(() {}),
       addLog: _addLog,
     );
+    if (mounted &&
+        awaitingDebtSettlement &&
+        ownerIdx == currentPlayer &&
+        money[ownerIdx] >= 0) {
+      setState(() => awaitingDebtSettlement = false);
+      _endTurn();
+    }
   }
 void _showGameOverDialog(int winnerIdx) {
 showDialog(

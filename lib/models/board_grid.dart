@@ -262,13 +262,12 @@ class BoardGridWidget extends StatelessWidget {
                         TileType.start => const AnimatedStartIcon(),
                         TileType.parking => const AnimatedParkingIcon(),
                         TileType.tax => AnimatedTaxIcon(title: tile.name),
-                      _ => tile.imagePath != null
+                       _ => tile.imagePath != null
                         ? ClipRect(
                           child: Transform.scale(
-                            scale: (tile.groupId == 'railroad' ||
-                                    tile.groupId == 'utility')
-                                ? 1.38
-                                : 1.0,
+                            scale: tile.groupId == 'railroad'
+                                ? 1.20 // Было 1.38 — поставь 1.0 (стандартный размер) или 0.85, чтобы сделать ещё меньше
+                                : (tile.groupId == 'utility' ? 1.38 : 1.0),
                             child: Image.asset(
                               tile.imagePath!,
                               fit: BoxFit.fitHeight,
@@ -277,7 +276,7 @@ class BoardGridWidget extends StatelessWidget {
                             ),
                           ),
                         )
-                           : Text(
+                          : Text(
                                 tile.name,
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(

@@ -403,7 +403,7 @@ foregroundColor: Colors.white,
 );
 }
 /// 2. Окно управления недвижимостью игрока (стройка филиалов/отелей, залог, выкуп, продажа в банк)
-static void openMyPropertiesSheet({
+static Future<void> openMyPropertiesSheet({
 required BuildContext context,
 required int ownerIdx,
 required List board,
@@ -418,7 +418,7 @@ required VoidCallback onStateChanged,
 required void Function(String) addLog,
 }) {
 SoundFX.step();
-showDialog(
+return showDialog(
 context: context,
 builder: (ctx) => StatefulBuilder(
 builder: (context, setDialogState) {
