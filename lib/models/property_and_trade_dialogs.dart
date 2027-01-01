@@ -456,12 +456,16 @@ itemCount: myProps.length,
 itemBuilder: (context, idx) {
 final tile = myProps[idx];
 final hasMono = hasMonopoly(ownerIdx, tile.groupId);
+final int nextHouseCost = tile.houseCost + tile.houses * 25;
+final int sellHouseRefund = tile.houses > 0
+    ? (tile.houseCost + (tile.houses - 1) * 25) ~/ 2
+    : 0;
 final canBuild = tile.canBuildHouses &&
-hasMono &&
-canBuildEvenly(ownerIdx, tile) &&
-money[ownerIdx] >= tile.houseCost;
+    hasMono &&
+    canBuildEvenly(ownerIdx, tile) &&
+    money[ownerIdx] >= nextHouseCost;
 final canSellHouse =
-tile.canBuildHouses && canSellHouseEvenly(ownerIdx, tile);
+    tile.canBuildHouses && canSellHouseEvenly(ownerIdx, tile);
 final groupHasHouses = tile.groupId.isNotEmpty &&
 board.any((t) => t.groupId == tile.groupId && t.houses > 0);
 final canMortgage = !tile.isMortgaged && !groupHasHouses;
@@ -540,13 +544,13 @@ onPressed: canBuild
 ? () {
 SoundFX.action();
 tile.houses++;
-money[ownerIdx] -= tile.houseCost;
+money[ownerIdx] -= nextHouseCost;
 onStateChanged();
 setDialogState(() {});
 addLog(
 tr(
-'${playerNameOf(ownerIdx)} построил ${tile.houses == 5 ? "ОТЕЛЬ" : "дом"} на «${tile.name}».',
-'${playerNameOf(ownerIdx)} built a ${tile.houses == 5 ? "HOTEL" : "house"} on "${tile.name}".',
+'${playerNameOf(ownerIdx)} построил ${tile.houses == 5 ? "ОТЕЛЬ" : "дом"} на «${tile.name}» (-$nextHouseCost).',
+'${playerNameOf(ownerIdx)} built a ${tile.houses == 5 ? "HOTEL" : "house"} on "${tile.name}" (-$nextHouseCost).',
 ),
 );
 }
@@ -561,8 +565,8 @@ vertical: 6,
 ),
 child: Text(
 tile.houses == 4
-? '${tr('Отель', 'Hotel')} (-${tile.houseCost})'
-: '+${tr('Дом', 'House')} (-${tile.houseCost})',
+? '${tr('Отель', 'Hotel')} (-$nextHouseCost)'
+: '+${tr('Дом', 'House')} (-$nextHouseCost)',
 style: const TextStyle(fontSize: 12),
 ),
 ),
@@ -571,13 +575,13 @@ OutlinedButton(
 onPressed: () {
 SoundFX.step();
 tile.houses--;
-money[ownerIdx] += (tile.houseCost ~/ 2);
+money[ownerIdx] += sellHouseRefund;
 onStateChanged();
 setDialogState(() {});
 addLog(
 tr(
-'${playerNameOf(ownerIdx)} продал филиал на «${tile.name}» (+${tile.houseCost ~/ 2}).',
-'${playerNameOf(ownerIdx)} sold a branch on "${tile.name}" (+${tile.houseCost ~/ 2}).',
+'${playerNameOf(ownerIdx)} продал филиал на «${tile.name}» (+$sellHouseRefund).',
+'${playerNameOf(ownerIdx)} sold a branch on "${tile.name}" (+$sellHouseRefund).',
 ),
 );
 },
@@ -589,7 +593,7 @@ vertical: 6,
 ),
 ),
 child: Text(
-'-${tr('Дом', 'House')} (+${tile.houseCost ~/ 2})',
+'-${tr('Дом', 'House')} (+$sellHouseRefund)',
 style: const TextStyle(fontSize: 12),
 ),
 ),

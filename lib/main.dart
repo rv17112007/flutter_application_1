@@ -1,4 +1,4 @@
-/* 31 дек 12:41 */
+/* 01 янв 20:40 */
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/services.dart';
@@ -272,6 +272,7 @@ class _MonopolyGameScreenState extends State<MonopolyGameScreen> {
       isBankrupt = List.filled(count, false);
       freeParkingPot = 0;
       currentPlayer = 0;
+      preparingPlayerIndex = 0;
       dice1 = 1;
       dice2 = 1;
       isAnimating = false;
@@ -598,38 +599,22 @@ Future _takeTurn() async {
       }
     }
   }
-  for (int b = 0; b < 3; b++) {
-    setState(() => preparingPlayerIndex = p);
-    await Future.delayed(const Duration(milliseconds: 110));
-    setState(() => preparingPlayerIndex = null);
-    await Future.delayed(const Duration(milliseconds: 90));
-  }
-  // 1) В методе _takeTurn() замените цикл шагов (около 370-й строки):
-  // 2) В методе _triggerChanceCard() замените цикл шагов по карточке Шанс:
-  setState(() => movingPlayerIndex = p);
-  await Future.delayed(const Duration(milliseconds: 150));
-  for (int i = 0; i < steps; i++) {
-    await Future.delayed(const Duration(milliseconds: 300));
+    final int oldPos = positions[p];
+    final int targetPos = (oldPos + steps) % 40;
+    final bool passedStart = (oldPos + steps) >= 40;
     SoundFX.step();
-    final int nextPos = (positions[p] + 1) % 40;
-    setState(() {
-      positions[p] = nextPos;
-      if (nextPos == 0) {
+    await _flyPlayerToTile(p, targetPos);
+    if (passedStart) {
+      setState(() {
         money[p] += 200;
         _addLog(tr(
           '${_playerName(p)} проходит СТАРТ и получает +200!',
           '${_playerName(p)} passes GO and collects +200!',
         ));
-      }
-    });
-    if (nextPos == 0) {
-      await Future.delayed(const Duration(milliseconds: 180));
+      });
       SoundFX.coinBonus();
-      await Future.delayed(const Duration(milliseconds: 350));
+      await Future.delayed(const Duration(milliseconds: 250));
     }
-  }
-    await Future.delayed(const Duration(milliseconds: 220));
-    setState(() => movingPlayerIndex = null);
     await _handleTile(p, board[positions[p]]);
   } catch (e) {
     if (mounted) {
@@ -644,13 +629,20 @@ Future _takeTurn() async {
   }
 }
 
-  Future<void> _sendPlayerToJail(int p, {String? customLog}) async {
+  Future<void> _flyPlayerToTile(
+    int p,
+    int targetIndex, {
+    bool isJail = false,
+    String? customLog,
+  }) async {
     if (!mounted) return;
     final startCoords = BoardGridWidget.coordsForIndex(positions[p]);
-    final endCoords = BoardGridWidget.coordsForIndex(11);
+    final endCoords = BoardGridWidget.coordsForIndex(targetIndex);
 
-    // Скрываем обычную фишку на время полёта
-    setState(() => movingPlayerIndex = -1);
+    setState(() {
+      preparingPlayerIndex = null;
+      movingPlayerIndex = -1;
+    });
 
     await TokenFlyAnimator.flyToTile(
       context: context,
@@ -668,9 +660,11 @@ Future _takeTurn() async {
     if (!mounted) return;
     setState(() {
       movingPlayerIndex = null;
-      positions[p] = 11;
-      inJail[p] = true;
-      jailTurns[p] = 0;
+      positions[p] = targetIndex;
+      if (isJail) {
+        inJail[p] = true;
+        jailTurns[p] = 0;
+      }
     });
     if (customLog != null) {
       _addLog(customLog);
@@ -809,8 +803,10 @@ freeParkingPot = 0;
   if (alreadyHandled) return;
 } else if (tile.type == TileType.goToJail) {
   SoundFX.alert();
-  await _sendPlayerToJail(
+  await _flyPlayerToTile(
     p,
+    11,
+    isJail: true,
     customLog: tr(
       '${_playerName(p)} отправляется в тюрьму!',
       '${_playerName(p)} goes to jail!',
@@ -1302,46 +1298,34 @@ SoundFX.sadTrombone();
 }
 _addLog('${tr('Шанс', 'Chance')} (${_playerName(p)}): $description');
 if (cardIdx == 9) {
-  await _sendPlayerToJail(p);
+  await _flyPlayerToTile(p, 11, isJail: true);
   return false;
 }
 if (moveToIndex != null) {
-final int targetIdx = moveToIndex;
-final int oldPos = positions[p];
-    final bool isBackward = cardIdx == 3;
-    final int stepCount = isBackward
-        ? backSteps
-        : ((targetIdx - oldPos + 40) % 40 == 0 ? 40 : (targetIdx - oldPos + 40) % 40);
+  final int targetIdx = moveToIndex;
+  final int oldPos = positions[p];
+  final bool isBackward = cardIdx == 3;
+  final bool passedStart = !isBackward &&
+      passStartBonus &&
+      (targetIdx == 0 || targetIdx < oldPos);
 
-setState(() => movingPlayerIndex = p);
-await Future.delayed(const Duration(milliseconds: 120));
-for (int i = 0; i < stepCount; i++) {
-await Future.delayed(const Duration(milliseconds: 280));
-SoundFX.step();
-final int nextPos = isBackward
-? (positions[p] - 1 + 40) % 40
-: (positions[p] + 1) % 40;
-final bool passedStart = !isBackward && passStartBonus && nextPos == 0;
-setState(() {
-positions[p] = nextPos;
-if (passedStart) {
-money[p] += 200;
-_addLog(tr(
-'${_playerName(p)} получает +200 за прохождение Старта!',
-'${_playerName(p)} collects +200 for passing GO!',
-));
-}
-});
-if (passedStart) {
-await Future.delayed(const Duration(milliseconds: 150));
-SoundFX.coinBonus();
-await Future.delayed(const Duration(milliseconds: 300));
-}
-}
-await Future.delayed(const Duration(milliseconds: 220));
-setState(() => movingPlayerIndex = null);
-await _handleTile(p, board[targetIdx], fromChance: true);
-return true;
+  SoundFX.step();
+  await _flyPlayerToTile(p, targetIdx);
+
+  if (passedStart) {
+    setState(() {
+      money[p] += 200;
+      _addLog(tr(
+        '${_playerName(p)} получает +200 за прохождение Старта!',
+        '${_playerName(p)} collects +200 for passing GO!',
+      ));
+    });
+    SoundFX.coinBonus();
+    await Future.delayed(const Duration(milliseconds: 250));
+  }
+
+  await _handleTile(p, board[targetIdx], fromChance: true);
+  return true;
 }
 return false;
 }
@@ -1649,21 +1633,22 @@ continue;
 }
 break;
 }
-for (var t in board.where((t) => t.owner == botIdx && t.canBuildHouses && !t.isMortgaged && t.houses < 5)) {
-if (_hasMonopoly(botIdx, t.groupId) && _canBuildEvenly(botIdx, t) && money[botIdx] >= t.houseCost + 250) {
-SoundFX.action();
-setState(() {
-t.houses++;
-money[botIdx] -= t.houseCost;
-});
-_addLog(tr(
-  '${_playerName(botIdx)} построил ${t.houses == 5 ? "ОТЕЛЬ" : "дом"} на «${t.name}»!',
-  '${_playerName(botIdx)} built a ${t.houses == 5 ? "HOTEL" : "house"} on "${t.name}"!',
-));
+    for (var t in board.where((t) => t.owner == botIdx && t.canBuildHouses && !t.isMortgaged && t.houses < 5)) {
+      final int nextBuildCost = t.houseCost + t.houses * 25;
+      if (_hasMonopoly(botIdx, t.groupId) && _canBuildEvenly(botIdx, t) && money[botIdx] >= nextBuildCost + 250) {
+        SoundFX.action();
+        setState(() {
+          t.houses++;
+          money[botIdx] -= nextBuildCost;
+        });
+        _addLog(tr(
+          '${_playerName(botIdx)} построил ${t.houses == 5 ? "ОТЕЛЬ" : "дом"} на «${t.name}» (-$nextBuildCost)!',
+          '${_playerName(botIdx)} built a ${t.houses == 5 ? "HOTEL" : "house"} on "${t.name}" (-$nextBuildCost)!',
+        ));
+        break;
+      }
+    }
 
-break;
-}
-}
 }
 void _endTurn() {
   int next = currentPlayer;
@@ -1691,21 +1676,11 @@ void _endTurn() {
     Future.delayed(const Duration(milliseconds: 950), _takeTurn);
   }
 }
-  // 3) Полностью замените метод _highlightTurnToken (около 870-й строки):
-  Future<void> _highlightTurnToken(int playerIdx) async {
+  void _highlightTurnToken(int playerIdx) {
     if (!mounted || !isGameStarted || isBankrupt[playerIdx]) return;
-    for (int b = 0; b < 3; b++) {
-      if (!mounted || currentPlayer != playerIdx || isAnimating) return;
-      setState(() => preparingPlayerIndex = playerIdx);
-      await Future.delayed(const Duration(milliseconds: 230));
-      if (!mounted) return;
-      setState(() {
-        if (preparingPlayerIndex == playerIdx) {
-          preparingPlayerIndex = null;
-        }
-      });
-      await Future.delayed(const Duration(milliseconds: 150));
-    }
+    setState(() {
+      preparingPlayerIndex = playerIdx;
+    });
   }
 Future<bool> _askBuyDialog(int playerIdx, BoardTile tile) {
   return TileAndBuyDialogs.askBuyDialog(

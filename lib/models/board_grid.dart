@@ -116,7 +116,7 @@ class BoardGridWidget extends StatelessWidget {
                 child: TweenAnimationBuilder<double>(
                   tween: Tween<double>(
                     begin: 1.0,
-                    end: preparingPlayerIndex == ordered[k] ? 2.4 : 1.0,
+                    end: preparingPlayerIndex == ordered[k] ? 3.0 : 1.0,
                   ),
                   duration: const Duration(milliseconds: 420),
                   curve: Curves.easeOutBack,
