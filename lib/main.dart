@@ -1783,12 +1783,11 @@ int _countProperties(int playerIdx) {
     int assetsValue = 0;
     for (final t in board.where((t) => t.owner == playerIdx)) {
       assetsValue += t.isMortgaged ? (t.price ~/ 2) : t.price;
-      if (t.houses == 5) {
-        assetsValue += t.houseCost * 5;
-      } else if (t.houses > 0) {
-        assetsValue += t.houseCost * t.houses;
+       if (t.houses > 0) {
+        assetsValue +=
+            t.houses * t.houseCost + (t.houses * (t.houses - 1) ~/ 2) * 25;
       }
-    }
+   }
     return money[playerIdx] + assetsValue;
   }
 

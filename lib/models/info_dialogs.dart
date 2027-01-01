@@ -175,12 +175,15 @@ class InfoDialogs {
       for (final t in ownedTiles) {
         if (t.canBuildHouses) buildableCount++;
         assetsValue += t.isMortgaged ? (t.price ~/ 2) : t.price;
-        if (t.houses == 5) {
-          hotelsCount++;
-          assetsValue += t.houseCost * 5;
-        } else if (t.houses > 0) {
-          housesCount += t.houses;
-          assetsValue += t.houseCost * t.houses;
+        if (t.houses > 0) {
+          final int investedInHouses =
+              t.houses * t.houseCost + (t.houses * (t.houses - 1) ~/ 2) * 25;
+          assetsValue += investedInHouses;
+          if (t.houses == 5) {
+            hotelsCount++;
+          } else {
+            housesCount += t.houses;
+          }
         }
         if (!t.isMortgaged) {
           totalRentPotential += calculateRent(t);
