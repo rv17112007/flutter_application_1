@@ -599,21 +599,22 @@ Future _takeTurn() async {
       }
     }
   }
-    final int oldPos = positions[p];
-    final int targetPos = (oldPos + steps) % 40;
-    final bool passedStart = (oldPos + steps) >= 40;
-    SoundFX.step();
-    await _flyPlayerToTile(p, targetPos);
-    if (passedStart) {
-      setState(() {
-        money[p] += 200;
-        _addLog(tr(
-          '${_playerName(p)} проходит СТАРТ и получает +200!',
-          '${_playerName(p)} passes GO and collects +200!',
-        ));
-      });
-      SoundFX.coinBonus();
-      await Future.delayed(const Duration(milliseconds: 250));
+    setState(() => preparingPlayerIndex = null);
+    for (int i = 0; i < steps; i++) {
+      final int nextPos = (positions[p] + 1) % 40;
+      SoundFX.step();
+      await _flyPlayerToTile(p, nextPos);
+      if (nextPos == 0) {
+        setState(() {
+          money[p] += 200;
+          _addLog(tr(
+            '${_playerName(p)} проходит СТАРТ и получает +200!',
+            '${_playerName(p)} passes GO and collects +200!',
+          ));
+        });
+        SoundFX.coinBonus();
+        await Future.delayed(const Duration(milliseconds: 220));
+      }
     }
     await _handleTile(p, board[positions[p]]);
   } catch (e) {
@@ -655,8 +656,10 @@ Future _takeTurn() async {
       endCol: endCoords.col,
       baseColor: _colorOf(p),
       label: _tokenLabelOf(p),
+      duration: isJail
+          ? const Duration(milliseconds: 1050)
+          : const Duration(milliseconds: 220),
     );
-
     if (!mounted) return;
     setState(() {
       movingPlayerIndex = null;
@@ -1297,36 +1300,37 @@ SoundFX.action();
 SoundFX.sadTrombone();
 }
 _addLog('${tr('Шанс', 'Chance')} (${_playerName(p)}): $description');
-if (cardIdx == 9) {
-  await _flyPlayerToTile(p, 11, isJail: true);
-  return false;
-}
-if (moveToIndex != null) {
-  final int targetIdx = moveToIndex;
-  final int oldPos = positions[p];
-  final bool isBackward = cardIdx == 3;
-  final bool passedStart = !isBackward &&
-      passStartBonus &&
-      (targetIdx == 0 || targetIdx < oldPos);
+    if (cardIdx == 9) {
+      await _flyPlayerToTile(p, 11, isJail: true);
+      return false;
+    }
+    if (moveToIndex != null) {
+      final int targetIdx = moveToIndex;
+      final bool isBackward = cardIdx == 3;
+      setState(() => preparingPlayerIndex = null);
 
-  SoundFX.step();
-  await _flyPlayerToTile(p, targetIdx);
+      while (positions[p] != targetIdx) {
+        final int nextPos = isBackward
+            ? (positions[p] - 1 + 40) % 40
+            : (positions[p] + 1) % 40;
+        SoundFX.step();
+        await _flyPlayerToTile(p, nextPos);
 
-  if (passedStart) {
-    setState(() {
-      money[p] += 200;
-      _addLog(tr(
-        '${_playerName(p)} получает +200 за прохождение Старта!',
-        '${_playerName(p)} collects +200 for passing GO!',
-      ));
-    });
-    SoundFX.coinBonus();
-    await Future.delayed(const Duration(milliseconds: 250));
-  }
-
-  await _handleTile(p, board[targetIdx], fromChance: true);
-  return true;
-}
+        if (!isBackward && passStartBonus && nextPos == 0) {
+          setState(() {
+            money[p] += 200;
+            _addLog(tr(
+              '${_playerName(p)} получает +200 за прохождение Старта!',
+              '${_playerName(p)} collects +200 for passing GO!',
+            ));
+          });
+          SoundFX.coinBonus();
+          await Future.delayed(const Duration(milliseconds: 220));
+        }
+      }
+      await _handleTile(p, board[targetIdx], fromChance: true);
+      return true;
+    }
 return false;
 }
 

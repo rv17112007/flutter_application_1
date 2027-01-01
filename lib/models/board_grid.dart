@@ -82,7 +82,6 @@ class BoardGridWidget extends StatelessWidget {
       ),
     );
   }
-
   Widget _buildTokensOnTile(int bIdx) {
     final present = [
       for (int i = 0; i < playerCount; i++)
@@ -116,19 +115,24 @@ class BoardGridWidget extends StatelessWidget {
                 child: TweenAnimationBuilder<double>(
                   tween: Tween<double>(
                     begin: 1.0,
-                    end: preparingPlayerIndex == ordered[k] ? 3.0 : 1.0,
+                    end: preparingPlayerIndex == ordered[k] ? 2.0 : 1.0,
                   ),
                   duration: const Duration(milliseconds: 420),
                   curve: Curves.easeOutBack,
-                  builder: (context, scale, child) {
-                    return Transform.translate(
-                      offset: Offset(0, -14.0 * (scale - 1.0)),
-                      child: Transform.scale(
-                        scale: scale,
-                        child: child,
-                      ),
-                    );
-                  },
+builder: (context, scale, child) {
+  final coords = coordsForIndex(bIdx);
+  final double ax = coords.col == 0
+      ? -1.0
+      : (coords.col == gridCols - 1 ? 1.0 : 0.0);
+  final double ay = coords.row == 0
+      ? -1.0
+      : (coords.row == gridRows - 1 ? 1.0 : 0.0);
+  return Transform.scale(
+    scale: scale,
+    alignment: Alignment(ax, ay),
+    child: child,
+  );
+},
                   child: PlayerTokenWidget(
                     baseColor: colorOf(ordered[k]),
                     size: tokenSize,

@@ -73,9 +73,11 @@ class InfoDialogs {
                   tr('🏠 Монополия и равномерная застройка', '🏠 Monopoly & Even Building'),
                   tr(
                     '• Собрав все поля одного цвета, вы получаете двойную базовую аренду.\n'
-                    '• Дома строятся и продаются строго равномерно: разница между полями одного цвета не может превышать 1 дом.',
+                    '• Дома строятся и продаются строго равномерно: разница между полями одного цвета не может превышать 1 дом.\n'
+                    '• Каждый следующий дом на одном поле стоит дороже на +25 (1-й — базовая цена, 2-й — +25, 3-й — +50, 4-й — +75, отель — +100). При продаже возвращается 50% цены последнего построенного дома.',
                     '• Owning all properties of a color set doubles the base rent.\n'
-                    '• Houses must be built and sold evenly: the difference between properties of the same color cannot exceed 1 house.',
+                    '• Houses must be built and sold evenly: the difference between properties of the same color cannot exceed 1 house.\n'
+                    '• Each subsequent house on the same tile costs +25 more (1st — base price, 2nd — +25, 3rd — +50, 4th — +75, hotel — +100). Selling refunds 50% of the last built house price.',
                   ),
                 ),
                 _ruleSection(

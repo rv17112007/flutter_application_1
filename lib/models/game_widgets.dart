@@ -390,7 +390,7 @@ class TokenFlyAnimator {
     required int endCol,
     required Color baseColor,
     required String label,
-    Duration duration = const Duration(milliseconds: 1050),
+    Duration duration = const Duration(milliseconds: 220),
   }) async {
     final boardBox = boardKey.currentContext?.findRenderObject() as RenderBox?;
     if (boardBox == null) return;
